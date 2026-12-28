@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Mitti: Excavator Simulator</title>
+<meta name="description" content="A browser excavator simulator with real-time soil and water physics.">
+<meta name="theme-color" content="#14100c">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23d9480f'/><path d='M6 22l8-13 9 4-2 5h5l-3 7h-6l1-9-3-1-5 7z' fill='%23fff'/></svg>">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="Excavator game view"></canvas>
+<div id="hud">
+  <section id="obj"><h2 id="mName"></h2><p id="brief"></p><p id="tip"></p><div id="prog"><div id="pbar"><i></i></div><span id="pval"></span></div><div id="load2"></div><label id="lakeBox" hidden>Lake level <output id="lakeV"></output><input id="lake" type="range" min="-1.6" max="0.5" step="0.05" value="-0.35"></label></section>
+  <nav id="btns"><button id="bSwitch">Truck</button><button id="bCam">Camera</button><button id="bDrive" aria-pressed="false">Drive</button><button id="bSound" aria-pressed="true">Sound</button><button id="bHelp">Controls</button><button id="bPause">Pause</button></nav>
+  <div id="keys"><span class="ex"><kbd>W</kbd><kbd>S</kbd> Arm</span><span class="ex"><kbd>A</kbd><kbd>D</kbd> Swing</span><span class="ex"><kbd>↑</kbd><kbd>↓</kbd> Boom</span><span class="ex"><kbd>←</kbd><kbd>→</kbd> Bucket</span><span class="ex"><kbd>Shift</kbd> + <kbd>WASD</kbd> Drive</span><span class="tr"><kbd>W</kbd><kbd>S</kbd> Drive</span><span class="tr"><kbd>A</kbd><kbd>D</kbd> Steer</span><span class="tr"><kbd>↑</kbd><kbd>↓</kbd> Tip bed</span><span><kbd>T</kbd> Switch</span><span><kbd>C</kbd> Camera</span></div>
+  <div class="stick" id="stickL"><b class="t dg">Arm out</b><b class="b dg">Arm in</b><b class="l dg">Swing</b><b class="r dg">Swing</b><b class="t dr">Forward</b><b class="b dr">Back</b><b class="l dr">Left</b><b class="r dr">Right</b><i></i></div>
+  <div class="stick" id="stickR"><b class="t ex">Boom down</b><b class="b ex">Boom up</b><b class="l ex">Curl</b><b class="r ex">Dump</b><b class="t tr">Bed up</b><b class="b tr">Bed down</b><i></i></div>
+</div>
+<div id="toast" role="status"></div>
+<div id="menu"><div class="in"><h1>MITTI</h1><p class="sub">Dig real soil. Hold back real water.</p><div id="cards"></div><div class="row"><label>Graphics <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><button id="bHelp2" class="ghost">Controls</button></div></div></div>
+<div class="modal" id="help" hidden><div class="box"><h2>Controls</h2>
+<table class="desk"><tr><th>Arm out / in</th><td><kbd>W</kbd> <kbd>S</kbd></td></tr><tr><th>Swing left / right</th><td><kbd>A</kbd> <kbd>D</kbd></td></tr><tr><th>Boom up / down</th><td><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>I</kbd> <kbd>K</kbd></td></tr><tr><th>Bucket curl / dump</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>J</kbd> <kbd>L</kbd></td></tr><tr><th>Drive</th><td>Hold <kbd>Shift</kbd> + <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td></tr><tr><th>Dump truck</th><td><kbd>T</kbd> to switch. <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to drive, <kbd>↑</kbd> <kbd>↓</kbd> to tip the bed</td></tr><tr><th>Look and zoom</th><td>Drag and scroll. <kbd>F</kbd> centres the view</td></tr><tr><th>Camera, reset, sound</th><td><kbd>C</kbd> <kbd>R</kbd> <kbd>M</kbd></td></tr></table>
+<table class="mob"><tr><th>Left stick</th><td>Up and down moves the arm. Sideways swings the cab.</td></tr><tr><th>Right stick</th><td>Pull down to raise the boom, push up to lower it. Left curls the bucket, right dumps it.</td></tr><tr><th>Drive</th><td>Tap Drive, then steer the tracks with the left stick.</td></tr><tr><th>Truck</th><td>Tap Truck to switch. Left stick drives, right stick tips the bed.</td></tr><tr><th>Look</th><td>Drag anywhere on the view. Pinch to zoom.</td></tr></table>
+<p><b>To dig:</b> lower the boom until the teeth touch the soil, pull the arm in while curling the bucket, then raise the boom. Swing over the gap and dump.</p><button id="bHelpX">Got it</button></div></div>
+<div class="modal" id="pause" hidden><div class="box"><h2>Paused</h2><button id="bResume">Resume</button><button id="bRetry" class="ghost">Restart mission</button><button id="bMenu" class="ghost">Mission list</button></div></div>
+<div class="modal low" id="win" hidden><div class="box"><h2 id="winT"></h2><p id="winS"></p><button id="bNext">Next mission</button><button id="bStay" class="ghost">Keep digging</button><button id="bAgain" class="ghost">Play again</button><button id="bMenu2" class="ghost">Mission list</button></div></div>
+<div id="load"><h1>MITTI</h1><div id="bar"><i></i></div><p>Preparing the site</p></div>
+<noscript>This game needs JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
