@@ -93,7 +93,7 @@ export class Sim {
       const uc = .5 * (U[k] + U[k + 1]), vc = .5 * (V[k] + V[k + N]), sp = Math.sqrt(uc * uc + vc * vc);
       const cap = .028 * sp * Math.sqrt(sp) * (w < .5 ? w : .5);
       if (m < cap) {
-        let e = 0; if (S[k] > 0) { if (sp > .55) { e = Math.min(S[k], .0065 * (sp - .55) * dt, cap - m); S[k] -= e; } }
+        let e = 0; if (S[k] > 0) { if (sp > .8) { e = Math.min(S[k], .0036 * (sp - .8) * dt, cap - m); S[k] -= e; } }
         else if (sp > 1.1) { e = Math.min(.0007 * (sp - 1.1) * dt / this.str[k], cap - m); B[k] -= e; }
         if (e > 0) { H[k] -= e; m += e; if (e > 2e-5) this.act[(j >> 4) * NT + (i >> 4)] = 40; }
       } else { const s = (m - cap) * Math.min(1, dt * .12 / Math.max(.15, w)); m -= s; S[k] += s; H[k] += s; }
