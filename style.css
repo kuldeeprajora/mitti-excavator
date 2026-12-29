@@ -89,3 +89,7 @@ kbd{font:600 15px/1 var(--f);display:inline-block;min-width:24px;text-align:cent
 @media(max-width:1050px){#btns{width:53vw;flex-wrap:wrap;justify-content:flex-end;gap:5px}#btns button{padding:9px;font-size:15px}#keys{display:none}}
 @media(max-width:760px){#btns{width:40vw}}
 @media(max-height:520px){.modal .box{max-height:92vh;overflow:auto}}
+#cards .card:disabled{opacity:.63;cursor:default}
+#cards{max-height:55vh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.loader #stickR .l.ex,.loader #stickR .r.ex{display:block!important}
+@media(max-height:480px){#cards{max-height:48vh}}

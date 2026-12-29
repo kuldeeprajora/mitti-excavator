@@ -75,3 +75,7 @@ Run `node tools/test_blade.mjs` to check the road grade and volume balance of a 
 ## Offline builds
 
 Run **Build offline apps** from GitHub Actions on main. Download the Android and Windows artifacts from the workflow run. The Android APK needs Android 8 or newer and an up-to-date WebView with WebGL 2. It is signed with a new test key per workflow run. Reinstalling a different build may require uninstalling the previous test APK, which clears local progress. The portable Windows x64 executable is unsigned. The browser and offline editions store progress independently. Barlow Condensed is bundled under the SIL Open Font License in vendor/fonts.
+
+## v1.2 equipment and jobs
+
+Quarry cut tests a single scoop. Complete two different jobs to unlock Stockyard lift and the [wheel loader](https://tevy.dev/models/wheel-loader) (4). Drive into the pile with the arms lowered, curl with Left, raise with Up and tip forward with Right. After three different wins, use the [road roller](https://tevy.dev/models/road-roller) (5) on North road. Drive between the stakes to compact the lane. Both vehicles use tevy.dev v1 CC0 models. On touch devices, select Fleet and use the left stick for motion and the right stick for the loader.

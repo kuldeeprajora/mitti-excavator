@@ -1,5 +1,5 @@
 {
-  "name":"mitti", "version":"1.1.0", "main":"main.cjs", "author":"kuldeeprajora",
+  "name":"mitti", "version":"1.2.0", "main":"main.cjs", "author":"kuldeeprajora",
   "description":"Mitti earthmoving simulator",
   "devDependencies":{"electron":"45.8.2","electron-builder":"26.18.0"},
   "build":{"appId":"com.kuldeeprajora.mitti","productName":"Mitti","win":{"target":"portable","signAndEditExecutable":false,"artifactName":"Mitti-Windows.exe"}}

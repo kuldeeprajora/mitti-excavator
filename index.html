@@ -29,7 +29,11 @@
 <p><b>Bulldozer</b> · Complete any mission to unlock. Press B or tap Dozer. Drive with WASD and raise or lower the blade with ↑ ↓, or use the two sticks.</p><p><b>To dig:</b> lower the boom until the teeth touch the soil, pull the arm in while curling the bucket, then raise the boom. Swing over the gap and dump.</p><button id="bHelpX">Got it</button></div></div>
 <div class="modal" id="pause" hidden><div class="box"><h2>Paused</h2><button id="bResume">Resume</button><button id="pauseSettings" class="ghost">Settings</button><button id="bRetry" class="ghost">Restart mission</button><button id="bMenu" class="ghost">Mission list</button></div></div>
 <div class="modal low" id="win" hidden><div class="box"><h2 id="winT"></h2><p id="winS"></p><button id="bNext">Next mission</button><button id="bStay" class="ghost">Keep digging</button><button id="bAgain" class="ghost">Play again</button><button id="bMenu2" class="ghost">Mission list</button></div></div>
-<div class="modal" id="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+<div class="modal" id="fleetMenu" hidden><div class="box"><h2>Machine fleet</h2>
+<button data-vehicle="1">Dump truck · T</button><button data-vehicle="2">Bulldozer · B</button>
+<button data-vehicle="3">Wheel loader · 4</button><button data-vehicle="4">Road roller · 5</button>
+<button id="closeFleet" class="ghost">Back</button></div></div>
+<div class="modal" id="settings"  hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
  <div class="box">
   <h2 id="settingsTitle">Graphics settings</h2>
   <label>Graphics <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>

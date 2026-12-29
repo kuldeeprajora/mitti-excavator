@@ -47,4 +47,4 @@ jobs:
           gh release create "$TAG" Mitti-Android.apk Mitti-Windows.exe SHA256SUMS.txt \
             --target "$(jq -r .head_sha build.json)" --prerelease \
             --title "MITTI $TAG · Earthmoving update" \
-            --notes "Explore the quarry and stockyard, operate three machines, and adjust graphics from Settings. Finish one mission to unlock the bulldozer. Press B or tap Dozer. These are test builds. Android uses a per-build test signature and Windows x64 is unsigned. Progress is local to each installation. [Play in your browser](https://kuldeeprajora.github.io/mitti-excavator/)."
+            --notes "Seven missions and Free dig. Unlock the bulldozer after one win, wheel loader after two, and road roller after three. Choose Fleet or use B, 4 and 5. These are test builds. Android uses a per-build test signature and Windows x64 is unsigned. Progress is local to each installation. [Play in your browser](https://kuldeeprajora.github.io/mitti-excavator/)."

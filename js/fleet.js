@@ -7,7 +7,7 @@ export async function loadFleet(renderer) {
   const ktx = new KTX2Loader().setTranscoderPath('vendor/addons/libs/basis/').detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
   try {
-    return await Promise.all(['excavator','dump-truck','bulldozer'].map(async name=>{
+    return await Promise.all(['excavator','dump-truck','bulldozer','wheel-loader','road-roller'].map(async name=>{
       const model = (await loader.loadAsync('assets/'+name+'.glb')).scene;
       model.rotation.y = Math.PI/2;
       model.traverse(o=>{
