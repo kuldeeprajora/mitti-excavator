@@ -2,6 +2,8 @@
 set -euo pipefail
 trap 'adb logcat -d >evidence/logcat.txt; adb exec-out screencap -p >evidence/final.png; grep -Ei "chromium.*CONSOLE|AndroidRuntime.*Exception" evidence/logcat.txt | tail -30 || true' EXIT
 adb install game.apk
+# Android's own full screen hint would cover the game on first launch.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell wm size 720x1280
 adb shell wm density 220
 adb shell am start -W -n com.kuldeeprajora.mitti/.MainActivity
@@ -31,7 +33,10 @@ PY
 }
 touchbutton 'Stop the leak' menu
 touchbutton 'Got it' help
+sleep 20
+adb exec-out screencap -p >evidence/cab.png
 touchbutton 'Camera' play
+sleep 8
 touchbutton 'Pause' outside
 touchbutton 'Resume' paused
 sleep 2
