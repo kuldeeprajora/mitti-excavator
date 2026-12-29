@@ -15,7 +15,6 @@ jobs:
         run: |
           mkdir packaging/windows/game
           cp -R index.html style.css assets js vendor packaging/windows/game/
-          sed -i '/fonts.gstatic.com/d' packaging/windows/game/index.html
       - if: runner.os == 'Linux'
         working-directory: packaging/android
         run: |

@@ -1,6 +1,6 @@
 # MITTI: Excavator Simulator
 
-A browser game with an excavator and a dump truck, soil you can really dig, and water that really flows. It runs on a computer or a phone, with nothing to install.
+A browser game with an excavator, a dump truck and an unlockable bulldozer, soil you can really dig, and water that really flows. It runs on a computer or a phone, with nothing to install.
 
 ## Missions
 
@@ -17,6 +17,7 @@ A browser game with an excavator and a dump truck, soil you can really dig, and 
 | Arm and swing | W S, A D | Left stick |
 | Boom and bucket | ↑ ↓, ← → | Right stick |
 | Drive the excavator | Shift + W A S D | Drive button, then left stick |
+| Bulldozer after first win | B | Dozer button |
 | Switch to the truck | T | Truck button |
 | Drive the truck | W A S D | Left stick |
 | Tip the truck bed | ↑ ↓ | Right stick |
@@ -62,3 +63,15 @@ The exterior fleet uses the CC0 1.0 v1 models from tevy.dev, with custom control
 - [Bulldozer](https://tevy.dev/models/bulldozer) supplies the tracked chassis, blade and rams.
 
 The Three.js r180 KTX2 and Meshopt loaders and their local dependencies are in vendor. License notices are included there.
+
+## Operating the expanded site
+
+Finish any one goal to unlock the bulldozer in the same browser or app profile. Press B or tap Dozer, drive with WASD, and move the blade with the up and down arrows. On touch screens use the left stick for travel and the right stick for the blade. Use C for outside and blade views. The blade pushes a swath of material through the same soil grid as the excavator. Collision checks approximate the machine bodies and tools with contact points.
+
+The 108.8 m square site includes a perimeter haul road, a northwest quarry and a southeast stockyard. Free dig shows a schematic site map. Settings is on the mission list and in Pause. Presets reload the scene from the mission list. Shadow detail, exposure, ambient occlusion, reflections and resolution can change in a paused mission.
+
+Run `node tools/test_blade.mjs` to check the road grade and volume balance of a blade pass and underwater scoop.
+
+## Offline builds
+
+Run **Build offline apps** from GitHub Actions on main. Download the Android and Windows artifacts from the workflow run. The Android APK needs Android 8 or newer and an up-to-date WebView with WebGL 2. It is signed with a new test key per workflow run. Reinstalling a different build may require uninstalling the previous test APK, which clears local progress. The portable Windows x64 executable is unsigned. The browser and offline editions store progress independently. Barlow Condensed is bundled under the SIL Open Font License in vendor/fonts.
