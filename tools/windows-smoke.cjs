@@ -12,23 +12,29 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
   page.on('pageerror',console.error);
   page.on('requestfailed',r=>console.log(r.url(),r.failure()));
   try{
-    await page.reload({waitUntil:'domcontentloaded'});
-    await page.waitForSelector('[data-m=dam]',{timeout:95000});
-    await page.click('[data-m=dam]');
-    await page.click('#bHelpX');
-    await page.keyboard.press('c');
-    await delay(2500);
-    await page.screenshot({path:'evidence/playing.jpg'});
-    await page.keyboard.press('t');
-    await page.waitForFunction(()=>window.__game.active===1);
-    await page.click('#bPause');
-    await page.click('#pauseSettings');
-    await page.click('#applySettings');
-    await page.click('#bResume');
-    console.log(await page.evaluate(()=>[__game.state,__game.stats,__game.M.tip]));
+    await page.evaluate(()=>localStorage.setItem('mitti.q','low'));
+    await page.reload({waitUntil:'domcontentloaded',timeout:90000});
+    await page.waitForFunction(()=>window.__game?.M.tip,undefined,{timeout:100000,polling:500});
+    const result=await page.evaluate(async()=>{
+      const g=window.__game;
+      g.scale=.5;
+      document.querySelector('[data-m=dam]').click();
+      const wait=async f=>{
+        const end=Date.now()+60000;
+        while(!f()){if(Date.now()>end)throw Error('No change to game state');await new Promise(r=>setTimeout(r,250));}
+      };
+      await wait(()=>g.state.mode==='play');
+      for(const id of ['bHelpX','bCam','bSwitch','bPause','pauseSettings','applySettings','bResume'])
+        document.getElementById(id).click();
+      if(g.active!==1||!document.querySelector('#pause').hidden)throw Error('Switch or pause failed');
+      const last=g.buf;
+      await wait(()=>g.buf!==last);
+      if(!g.M.tip.every(Number.isFinite)||!g.stats.tris)throw Error('Invalid scene');
+      return {state:g.state,vehicle:g.active,stats:g.stats,tip:g.M.tip};
+    });
+    console.log('PASS packaged game',result);
+    require('node:fs').writeFileSync('evidence/game.json',JSON.stringify(result));
   }finally{
-    console.log((await page.locator('body').innerText()).slice(0,500));
-    await page.screenshot({path:'evidence/window.jpg'});
     await browser.close();
   }
 })().catch(e=>{console.error(e);process.exit(1)});
