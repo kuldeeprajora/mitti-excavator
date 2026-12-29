@@ -1,3 +1,4 @@
+import {loadFleet,installFleet} from './fleet.js';
 import { Trails } from './trails.js';
 import { plantFerns } from './ferns.js';
 import * as THREE from 'three';
@@ -36,7 +37,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.val
 const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store.get('mute', false);
 function fail(t) { $('#load p').textContent = t; $('#load').classList.add('err'); }
 
-let W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
+let fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
 let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], moved = 0;
 const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32, fd: 8.5, idle: 0 }, sm = { yaw: -.1, pitch: -.2, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), init: false };
 
@@ -44,11 +45,11 @@ async function boot() {
   let n = 0; const total = 18, tick = () => { $('#bar i').style.width = `${Math.min(100, ++n / total * 100)}%`; };
   dataTextures();
   const foliage = plantFerns(scene, Math.floor(Q.trees*.78)).catch(console.warn);
-  const [tx, gltf, hdr] = await Promise.all([loadTextures(tick), new GLTFLoader().loadAsync('assets/models.glb').then(g => (tick(), g)), new HDRLoader().setDataType(THREE.FloatType).loadAsync('assets/sky.hdr').then(h => (tick(), h))]);
+  const [fleet, tx, gltf, hdr] = await Promise.all([loadFleet(renderer),loadTextures(tick), new GLTFLoader().loadAsync('assets/models.glb').then(g => (tick(), g)), new HDRLoader().setDataType(THREE.FloatType).loadAsync('assets/sky.hdr').then(h => (tick(), h))]);
   refreshFerns = await foliage;
   tick();
   setupSky(hdr); W = buildWorld(scene, tx, Q); const mats = dressMaterials(gltf.scene, tx), parts = {}; for (const o of [...gltf.scene.children]) { parts[o.name] = o; o.position.set(0, 0, 0); }
-  buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => T.obst(x, y, z); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
+  buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); fleetView = installFleet(fleet,M,T,parts); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => T.obst(x, y, z); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
   input = new Input($('#c'), onInput); document.body.classList.toggle('touch', input.touch); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   worker = new Worker('js/worker.js', { type: 'module' }); worker.onerror = e => fail('The physics engine could not start: ' + (e.message || 'worker error')); worker.onmessage = onSim;
   resize(); addEventListener('resize', resize); await load('free'); tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame); window.__game = { get M() { return M; }, get T() { return T; }, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
@@ -133,7 +134,7 @@ function camera(dt) {
     cam.projectionMatrix.elements[9] = -lift;
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
-  cam.updateMatrixWorld(); M.parts.interior.visible = true;
+  cam.updateMatrixWorld(); fleetView(inside && !active,inside && active===1);
 }
 
 /* ------------------------------------------------------- cab instruments */

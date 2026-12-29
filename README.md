@@ -53,3 +53,12 @@ Then open http://localhost:8000. Checks: `node tools/test_sim.mjs` and `node too
 - The low preset uses a 1024² tread map and fewer plants. Medium and high use a 2048² map.
 
 To check the effects, open Free dig, press C, orbit to the side, and hold Shift + W for two seconds. Look behind both tracks. Switch to the truck with T and drive forward to compare the tyre patterns. Press R to clear the site. To check the bucket, dig into the bank and then dip the cutting edge in the reservoir.
+
+## Fleet assets
+
+The exterior fleet uses the CC0 1.0 v1 models from tevy.dev, with custom controls, game-scale adjustments and animation.
+- [Tracked excavator](https://tevy.dev/models/excavator) supplies the rotating upper assembly and cab. The original articulated arm, bucket, crawler belts and interactive operator view are retained.
+- [Articulated dump truck](https://tevy.dev/models/dump-truck) supplies the exterior, wheels and tipping body.
+- [Bulldozer](https://tevy.dev/models/bulldozer) supplies the tracked chassis, blade and rams.
+
+The Three.js r180 KTX2 and Meshopt loaders and their local dependencies are in vendor. License notices are included there.
