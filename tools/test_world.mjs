@@ -1,0 +1,11 @@
+// Checks every contract on the real soil simulation: it must start unfinished and be finishable. node tools/test_world.mjs
+globalThis.localStorage = { getItem() { return null; } };
+import fs from 'node:fs'; import { Sim } from '../js/sim.js'; import { N, DX, HALF, ORG, baseHeight } from '../js/terrain.js'; import { WL } from '../js/land.js';
+const src = fs.readFileSync(new URL('../js/open.js', import.meta.url), 'utf8'), box = (x, z, w, l) => ({ x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, x, z }), JOBS = eval(src.slice(src.indexOf('export const JOBS = [') + 20, src.indexOf('];', src.indexOf('export const JOBS')) + 1)); let bad = 0; const ok = (c, t) => { console.log(c ? 'PASS' : 'FAIL', t); if (!c) bad++; };
+const cell = (x, z) => [Math.floor((x - ORG.x + HALF) / DX), Math.floor((z - ORG.z + HALF) / DX)];
+for (const j of JOBS) { if (j.kind === "haul" || process.argv[2] && j.id !== process.argv[2]) continue; const s = new Sim({}); s.move(Math.round(j.x / 32) * 32, Math.round(j.z / 32) * 32, new Map()); s.step(1 / 60); const y = j.kind === 'water' ? WL : baseHeight(j.x, j.z, false) - (j.deep || 0); s.job = { id: j.id, kind: j.kind, x0: j.x0, x1: j.x1, z0: j.z0, z1: j.z1, y };
+  const at = () => { const m = s.measure(); return m?.v ?? m; }, v0 = at(); ok(v0 < j.need * .75, `${j.id}: starts at ${v0.toFixed(2)} of ${j.need}`);
+  const each = (x0, x1, z0, z1, f) => { const [a, b] = cell(x0, z0), [c, d] = cell(x1, z1); for (let q = b; q <= d; q++) for (let p = a; p <= c; p++) f(q * N + p); }, set = (k, h) => { s.B[k] = Math.min(s.B[k], h); s.S[k] = h - s.B[k]; s.H[k] = h; s.tch && 0; };
+  if (j.kind === 'water') { for (let x = j.x; x < j.x + 60; x += .2) each(x, x, j.z - 1.6, j.z + 1.6, k => { if (s.H[k] > -2.6) set(k, -2.6); }); s.tch.fill(2); s.ranges?.(); let t = 0; for (; t < 240 && at() < j.need; t += .5) for (let i = 0; i < 30; i++) s.step(1 / 60); ok(at() >= j.need, `${j.id}: channel fills it to ${at().toFixed(0)} m³ in ${t.toFixed(0)} s`); }
+  else { each(j.x0, j.x1, j.z0, j.z1, k => { set(k, y - (j.kind === 'dig' ? .05 : 0)); if (j.kind === 'pave') s.comp[k] = 1; }); s.tch.fill(2); s.ranges?.(); for (let i = 0; i < 120; i++) s.step(1 / 60); ok(at() >= j.need, `${j.id}: finished work measures ${at().toFixed(2)}`); } }
+process.exit(bad ? 1 : 0);

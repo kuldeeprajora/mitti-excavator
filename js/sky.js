@@ -4,7 +4,7 @@ import { U, SKYF, COMMON } from './world.js';
 const cl = (x, a, b) => Math.max(a, Math.min(b, x)), ss = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const C = (r, g, b) => new THREE.Color(r, g, b);
 //            sun or moon            ambient              fog                 environment
-const DAY = [C(3.6, 3.25, 2.75), C(.55, .66, .80), C(.62, .72, .83), 1], GOLD = [C(3.3, 1.75, .78), C(.40, .39, .47), C(.78, .56, .42), .62], NIGHT = [C(.30, .40, .62), C(.085, .115, .19), C(.030, .045, .078), .22], GREY = [C(.50, .52, .54), C(.52, .57, .63), C(.50, .54, .58), .62];
+const DAY = [C(3.6, 3.25, 2.75), C(.55, .66, .80), C(.62, .72, .83), 1], GOLD = [C(3.3, 1.75, .78), C(.40, .39, .47), C(.78, .56, .42), .62], NIGHT = [C(.52, .68, 1.0), C(.145, .19, .30), C(.042, .062, .105), .36], GREY = [C(.50, .52, .54), C(.52, .57, .63), C(.50, .54, .58), .62];
 export class Sky {
   constructor(renderer, scene, sun, hdr, q) {
     this.r = renderer; this.scene = scene; this.sun = sun; this.hour = 10; this.wet = 0; this.rain = 0; this.target = 0; this.pm = new THREE.PMREMGenerator(renderer); this.key = ''; this.flash = 0;
@@ -36,7 +36,7 @@ export class Sky {
     this.scene.environmentIntensity = .85 * (W.x * DAY[3] + W.y * GOLD[3] + W.z * NIGHT[3] * 2.4 + W.w * GREY[3]);
     const key = [W.x, W.y, W.z, W.w].map(v => Math.round(v * 14)).join() + Math.round(f * 14); if (key !== this.key) { this.key = key; const r = this.r, rt = r.getRenderTarget(); r.setRenderTarget(this.rt); r.render(this.s2, this.oc); r.setRenderTarget(rt); const old = this.env; this.env = this.pm.fromEquirectangular(this.rt.texture); this.scene.environment = this.env.texture; old?.dispose(); }
   }
-  set(hour, rain = 0) { this.hour = hour; this.rain = this.target = rain; this.cloud = undefined; this.wet = rain; this.apply(); this.drops.visible = false; U.rain.value = rain; U.wetG.value = rain; }
+  set(hour, rain = 0) { this.hour = hour; this.rain = this.target = rain; this.cloud = rain ? 1 : 0; this.wet = rain; this.apply(); this.drops.visible = false; U.rain.value = rain; U.wetG.value = rain; }
   // V: the machine being driven. Headlights follow it.
   update(dt, running, V, aim) {
     if (running) { this.hour = (this.hour + dt * (this.hour > 20 || this.hour < 5 ? 1 / 28 : 1 / 60)) % 24; this.next = (this.next ?? 260) - dt; if (this.next < 0) { this.target = this.target ? 0 : .35 + Math.random() * .65; this.next = this.target ? 90 + Math.random() * 80 : 280 + Math.random() * 240; } }

@@ -108,6 +108,13 @@ function waterTex() { // R bubbles, G soft noise, BA ripple slope; tileable
 }
 export function dataTextures() { const f = (a, t) => { const x = new THREE.DataTexture(a, N, N, THREE.RGBAFormat, t); if (t === THREE.UnsignedByteType) x.minFilter = x.magFilter = THREE.LinearFilter; x.needsUpdate = true; return x; }; U.T0.value = f(new Float32Array(N * N * 4), THREE.FloatType); U.T1.value = f(new Float32Array(N * N * 4), THREE.FloatType); U.T2.value = f(new Uint8Array(N * N * 4), THREE.UnsignedByteType); }
 
+// The window's grid cut into 8 x 8 tiles that share one set of points.
+function tileGeo(geo) {
+  const M = Math.round(Math.sqrt(geo.attributes.position.count)), P = geo.attributes.position, out = [], C = 8, at = k => Math.round(k * (M - 1) / C);
+  for (let b = 0; b < C; b++) for (let a = 0; a < C; a++) { const i0 = at(a), i1 = at(a + 1), j0 = at(b), j1 = at(b + 1), ix = new Uint32Array((i1 - i0) * (j1 - j0) * 6); let o = 0; for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const k = j * M + i; ix[o++] = k; ix[o++] = k + M; ix[o++] = k + 1; ix[o++] = k + 1; ix[o++] = k + M; ix[o++] = k + M + 1; }
+    const g = new THREE.BufferGeometry(); for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]); g.setIndex(new THREE.BufferAttribute(ix, 1)); const p = j0 * M + i0, q = j1 * M + i1, x = (P.getX(p) + P.getX(q)) / 2, z = (P.getZ(p) + P.getZ(q)) / 2; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, 0, z), 32); const f = v => Math.min(N - 1, Math.round(v * N / (M - 1))); out.push({ g, x, z, i: f(i0), i1: f(i1), j: f(j0), j1: f(j1) }); }
+  return out;
+}
 export function buildWorld(scene, tx, q) {
   const geo = gridGeo(), W = {};
   /* ground inside the simulation */
@@ -130,7 +137,11 @@ export function buildWorld(scene, tx, q) {
       if(grade>2.5){float r=length(vP.xz-vec2(${STOCK.x.toFixed(1)},${STOCK.z.toFixed(1)}));if(r<${STOCK.r.toFixed(1)})c=mix(c,vec3(.9,.45,.04),r>${(STOCK.r-.25).toFixed(2)}?.7:.16);}
       if(grade>.5&&grade<1.5&&vP.x>plotR.x&&vP.x<plotR.y&&vP.z>plotR.z&&vP.z<plotR.w){float e=vP.y-plotY;vec3 t=abs(e)<.16?vec3(.05,.6,.12):e>0.?vec3(.8,.12,.03):vec3(.05,.25,.9);vec2 gl=abs(fract(vP.xz)-.5);c=mix(c,t,.30+.35*step(.47,max(gl.x,gl.y)));}
       diffuseColor.rgb=c*gg.ao;}`, 'float roughnessFactor=gg.rough;', 'normal=normalize((viewMatrix*vec4(normalize(normalize(vNw)+gg.off),0.)).xyz);');
-  const ground = W.ground = new THREE.Mesh(geo, gm); ground.frustumCulled = false; ground.receiveShadow = ground.castShadow = true; ground.customDepthMaterial = depthMat('', VDISP + 'vec3 transformed=pp;'); scene.add(ground);
+  const depth = depthMat('', VDISP + 'vec3 transformed=pp;'), tiles = W.tiles = tileGeo(geo);
+  for (const t of tiles) { const o = new THREE.Mesh(t.g, gm); o.receiveShadow = o.castShadow = true; o.customDepthMaterial = depth; scene.add(o); }
+  // Tiles are culled against the view, so they have to follow the window; water is drawn only where there is some.
+  W.shift = (x, z) => { for (const t of tiles) t.g.boundingSphere.center.set(t.x + x, 0, t.z + z); };
+  W.wet = T0 => { for (const t of tiles) { let w = false; for (let j = t.j; j <= t.j1 && !w; j += 3) for (let i = t.i; i <= t.i1; i += 3) if (T0[(j * N + i) * 4 + 3] > .004) { w = true; break; } if (t.water) t.water.visible = w; } };
 
   /* far terrain */
   { const h = 'varying vec3 vP;', head = 'attribute float skirt;' + h, m = patch(new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: .75, side: THREE.DoubleSide }), 'far2', head, null,
@@ -178,8 +189,8 @@ export function buildWorld(scene, tx, q) {
       vec3 up=vec3(cos(tq.w)*sin(tq.z),cos(tq.z),sin(tq.w)*sin(tq.z)); vec3 q=dim[int(tq.x+.5)]; vec3 w=tp.xyz+(vR*position.x*2.*q.x+up*mix(q.y,q.z,position.y+.5))*tp.w; w.x+=sin(time*.9+tp.x)*.06*(position.y+.5); vH=position.y+.5; vKind=tq.x; vU=vec2((k+uv.x*.98+.01)/8.,1.-(tq.x+1.-uv.y)/4.); vT=fract(tq.y*7.3); vW=w; vec4 mv=viewMatrix*vec4(w,1.); vDist=-mv.z; gl_Position=projectionMatrix*mv; }`;
     const uu = { ...U, dim: { value: SIZE.map(a => new THREE.Vector3(...a)) }, tc: { value: tx.tc }, tn: { value: tx.tn } };
     const m = new THREE.ShaderMaterial({ uniforms: uu, side: THREE.DoubleSide, vertexShader: vs, alphaToCoverage: true, fragmentShader: COMMON + `uniform sampler2D tc,tn; varying vec2 vU; varying vec3 vR,vF; varying float vDist,vT,vH,vKind; varying vec3 vW; void main(){ vec4 c=texture2D(tc,vU); float a=clamp((c.a-.38)/max(fwidth(c.a),.0001)+.5,0.,1.); if(a<.05)discard; vec3 col=c.rgb*mix(vec3(.82,.88,.78),vec3(1.14,1.08,1.),vT); if(vKind>2.5&&col.g>.12)col*=vec3(.50,.66,.42); vec3 n=texture2D(tn,vU).xyz*2.-1.; vec3 N=normalize(vR*n.x+vec3(0,1,0)*n.y+vF*max(n.z,.15));
-      float df=max(0.,dot(N,sunDir))*.75+.22*max(0.,dot(N,sunDir)*.5+.5)+pow(max(0.,dot(-vF,sunDir)),2.)*.25; gl_FragColor=vec4(fogIt(col*mix(vec3(.60,.72,.50),vec3(.80,.80,.62),vT)*mix(.5,1.,smoothstep(.02,.8,vH))*(sunCol*df*df*1.25+amb*(.45+.45*N.y)+lamp(vW)*1.6),vDist),a); }` });
-    const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.castShadow = true; o.customDepthMaterial = new THREE.ShaderMaterial({ uniforms: uu, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: '#include <packing>\nuniform sampler2D tc; varying vec2 vU; void main(){if(texture2D(tc,vU).a<.4)discard;gl_FragColor=packDepthToRGBA(gl_FragCoord.z);}' }); scene.add(o); }
+      float lx=fract(vU.x*8.)*2.-1.; N=normalize(mix(N,normalize(vR*lx+vec3(0.,.35+vH*.6,0.)+vF*.45),.6)); float df=max(0.,dot(N,sunDir))*.75+.22*max(0.,dot(N,sunDir)*.5+.5)+pow(max(0.,dot(-vF,sunDir)),2.)*.25; gl_FragColor=vec4(fogIt(col*mix(vec3(.60,.72,.50),vec3(.80,.80,.62),vT)*mix(.5,1.,smoothstep(.02,.8,vH))*(sunCol*df*.92+amb*(.45+.45*N.y)+lamp(vW)*1.6),vDist),a); }` });
+    const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.castShadow = false; o.customDepthMaterial = new THREE.ShaderMaterial({ uniforms: uu, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: '#include <packing>\nuniform sampler2D tc; varying vec2 vU; void main(){if(texture2D(tc,vU).a<.4)discard;gl_FragColor=packDepthToRGBA(gl_FragCoord.z);}' }); scene.add(o); }
 
   /* sky */
   { const m = new THREE.ShaderMaterial({ uniforms: U, side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 vD; void main(){vD=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}', fragmentShader: COMMON + SKYF + 'varying vec3 vD; void main(){vec3 d=normalize(vD);gl_FragColor=vec4(skyc(d,0.)+sunCol*smoothstep(.99988,.99995,dot(d,sunDir))*12.*skyW.x,1.);}' });
@@ -233,7 +244,7 @@ export function buildWorld(scene, tx, q) {
         vec3 fc=mix(vec3(.80,.84,.85),vec3(.50,.40,.30),turb*.75)*(sunCol*(.24+.10*max(0.,dot(N,sunDir)))+amb*.38); c=mix(c,fc*(.78+.35*g1.r),clamp(fo,0.,.88));
         c*=mix(vec3(.59,.65,.73),vec3(1.),waterSun(vP));
         float edge=smoothstep(0.,.05,max(0.,sd-vVz)); c=mix(texture2D(sceneTex,uv).rgb,fogIt(c,vVz),edge); if(vDep<=0.0005) discard; gl_FragColor=vec4(c,1.); }` });
-    for (const far of [0, 1]) { const o = new THREE.Mesh(far ? waterGeo() : geo, mk(far)); o.frustumCulled = false; o.layers.set(1); o.renderOrder = 1; scene.add(o); if (!far) W.water = o; } }
+    const wm = mk(0); for (const t of W.tiles) { const o = t.water = new THREE.Mesh(t.g, wm); o.layers.set(1); o.renderOrder = 1; scene.add(o); } { const o = new THREE.Mesh(waterGeo(), mk(1)); o.frustumCulled = false; o.layers.set(1); o.renderOrder = 1; scene.add(o); } }
   return W;
 }
 export const SKYF = `uniform sampler2D tSky,tS1,tS2,tS3; uniform vec4 skyW,skyO; vec3 skyc(vec3 d,float b){vec2 u=vec2(atan(d.z,d.x)*.1591549+.5,asin(clamp(d.y,-1.,1.))*.3183099+.5);vec3 c=vec3(0.),q;

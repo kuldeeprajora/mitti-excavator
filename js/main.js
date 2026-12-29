@@ -9,7 +9,9 @@ import { ORG } from './terrain.js';
 import { BOUND, STEP, PLACES } from './land.js';
 import { FAR, loadFar, keepEdits } from './far.js';
 import { Sky } from './sky.js';
+import { tr, setLang, onLang, lang, LANGS } from './i18n.js';
 import { Places } from './places.js';
+import { Loose } from './loose.js';
 import { Traffic } from './traffic.js';
 import { Car } from './car.js';
 import { Open, PRICE, rs } from './open.js';
@@ -40,6 +42,7 @@ let refreshFerns, foliageTimer = 0;
 const wins=()=>Object.keys(store.get('done',{})).length;
 let compacted=0;
 const MISSIONS = {
+  free: { name: 'Open world', brief: 'Dig, drive and build anywhere. Contracts pay for new machines.', tip: 'Press N or tap the map to choose a job.', start: { x: -3.7, z: 0, yaw: 0 }, opts: {}, tab: 'DEPTH', target: 0 },
   dam: { name: 'Stop the leak', brief: 'The dam has broken. Scoop soil from the piles beside you and fill the gap until the water stops.', tip: 'Take full buckets and drop them on the upstream side. Fast water washes thin layers away.', start: { x: -3.7, z: 0, yaw: 0 }, opts: {}, hold: 5, unit: m => `${m.flow.toFixed(2)} m³/s`, prog: m => 1 - cl(m.flow / 1.9, 0, 1), done: m => m.flow < .03, tab: 'ADD SOIL', target: .5 },
   haul: { name: 'Load and haul', brief: 'Fill the dump truck with the excavator, drive it to the marked area on the west side and tip out 8 m³.', tip: 'Press T, or tap the orange button, to change between the excavator and the truck.', start: { x: -3.7, z: 0, yaw: 0 }, truck: { x: -11.6, z: 1.1, yaw: Math.PI }, opts: { gapOpen: false }, hold: .5, unit: () => `${T.delivered.toFixed(1)} / 8 m³`, prog: () => cl(T.delivered / 8, 0, 1), done: () => T.delivered >= 8, tab: 'LOAD TRUCK', target: 2.6 },
   canal: { name: 'Dig the canal', brief: 'The pond on the east side is dry. Dig out the bank left in the half-finished canal so the lake can fill it.', tip: 'Dig the middle first and open the lake side last. The channel must be lower than the lake.', start: { x: 20.6, z: .4, yaw: 0 }, truck: { x: 11.5, z: 0, yaw: Math.PI }, opts: { gapOpen: false }, hold: 1, unit: m => `${m.pond.toFixed(0)} / 70 m³`, prog: m => cl(m.pond / 70, 0, 1), done: m => m.pond >= 70, tab: 'DIG CHANNEL', target: -1.2 },
@@ -47,7 +50,6 @@ const MISSIONS = {
   quarry:{name:'Quarry cut',brief:'Collect 0.65 m³ in a single bucket in the northwest pit.',tip:'Lower the teeth into the mound, then curl and pull toward the cab.',start:{x:-43,z:-35,yaw:0},opts:{gapOpen:false},hold:.4,unit:()=>M.load.toFixed(2)+' m³',prog:()=>Math.min(1,M.load/.65),done:()=>M.load>=.65,tab:'SCOOP',target:-1},
   stock:{name:'Stockyard lift',requires:2,vehicle:3,brief:'Use the wheel loader to move 6 m³ from the mounds to the staked area south of them.',tip:'Lower with ↓ and drive into the mound. Curl with ←, lift with ↑, carry it over and dump with →. Right stick on touch.',start:{x:16,z:23,yaw:0},opts:{gapOpen:false},hold:1,unit:()=>Math.max(0,loader.delivered).toFixed(1)+' / 6 m³',prog:()=>cl(loader.delivered/6,0,1),done:()=>loader.delivered>=6,tab:'LIFT',target:1.5},
   pave:{name:'North road',requires:3,vehicle:4,brief:'Compact 80% of the staked lane on the north haul road. Each strip needs about three passes.',tip:'The lane is two drums wide. Go up one side, reverse back, then do the other. Green ground is done.',start:{x:-19,z:-39,yaw:0},opts:{gapOpen:false},hold:.5,unit:()=>Math.round(compacted*100)+' / 80%',prog:()=>Math.min(1,compacted/.8),done:()=>compacted>=.8,tab:'COMPACT',target:1.3},
-  free: { name: 'Open world', brief: 'Dig, drive and build anywhere. Contracts pay for new machines.', tip: 'Press N or tap the map to choose a job.', start: { x: -3.7, z: 0, yaw: 0 }, opts: {}, tab: 'DEPTH', target: 0 },
 };
 
 let renderer; try { renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: false, powerPreference: 'high-performance' }); } catch (e) { fail('This browser could not start WebGL 2. Try the latest Chrome, Edge or Safari.'); throw e; }
@@ -56,10 +58,10 @@ if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.h
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .08, 1400); scene.add(cam); scene.fog = new THREE.FogExp2(0xffffff, .0026); scene.fog.color.copy(U.fogCol.value);
 const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.value); sun.castShadow = true; sun.shadow.mapSize.setScalar(Q.shadow); Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 130 }); sun.shadow.bias = -.00024; sun.shadow.normalBias = .024; sun.shadow.radius = 2.2; scene.add(sun, sun.target);
 const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store.get('mute', false);
-function fail(t) { $('#load p').textContent = t; $('#load').classList.add('err'); }
+function fail(t) { $('#load p').textContent = tr(t); $('#load').classList.add('err'); }
 
 let car, places, traffic, open, sky, shifting = 0, loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
-let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], moved = 0;
+let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], looseProps = null, loose = null, moved = 0;
 const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32, fd: 8.5, idle: 0 }, sm = { yaw: -.1, pitch: -.2, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), init: false };
 
 async function boot() {
@@ -109,25 +111,27 @@ async function boot() {
       for(const d of spans[i]){
         const ax=nx+c*d,az=nz-s*d,bx=ox+c*d,bz=oz-s*d;
         if(places){const g=places.gap(ax,az,v.y+.4);if(g<wide[i]&&g<places.gap(bx,bz,v.y+.4))return true;}
-        let hit=false;W.trees.near(ax,az,t=>{if(hit||t.fall)return;const r=wide[i]+.22*t.s,g=Math.hypot(t.x-ax,t.z-az);if(g>r||g>=Math.hypot(t.x-bx,t.z-bz))return;if(heavy[i]&&t.s>.35){t.fall=.02;t.dir=Math.atan2(t.z-bz,t.x-bx);falling.push(t);sound.hit(.5,50);}else if(t.s>.35)hit=true;});
+        let hit=false;W.trees.near(ax,az,t=>{if(hit||t.fall)return;const r=wide[i]+.22*t.s,g=Math.hypot(t.x-ax,t.z-az);if(g>r||g>=Math.hypot(t.x-bx,t.z-bz))return;if(heavy[i]&&t.s>.35){t.fall=.02;t.dir=Math.atan2(t.z-bz,t.x-bx);falling.push(t);(open.state.felled||=[]).push(W.trees.list.indexOf(t));sound.hit(.5,50);}else if(t.s>.35)hit=true;});
         if(hit)return true;
+        if(loose.blocks(i,ax,az,bx,bz,wide[i]))return true;
         for(const q of traffic?.cars||[]){if(Math.abs(q.x-ax)+Math.abs(q.z-az)>24)continue;const e=Math.cos(q.yaw),f=-Math.sin(q.yaw),l=q.len/2-.9,g=(x,z)=>{const k=cl((x-q.x)*e+(z-q.z)*f,-l,l);return Math.hypot(x-q.x-e*k,z-q.z-f*k)-1.15;},n=g(ax,az);if(n<wide[i]&&n<g(bx,bz))return true;}
       }
       return false;
     };
   });
   const reachOf=M.obst;M.obst=(x,y,z)=>Math.max(reachOf(x,y,z),mission==='free'?Math.max(places?places.obst(x,y,z):-9,car.obst(x,y,z)):-9);
+  loose = new Loose({ scene, M, T, sound, detail: Q.detail, reach: Q.reach, state: () => open?.state || {}, fleet: () => fleetAll, traffic: () => traffic?.cars || [], places: () => places, player: current, eye: () => cam.position, free: () => mission === 'free', lamps: () => places?.lamps || [] }); for (const [n, p] of looseProps || []) loose.addProp(n, p);
   open = new Open({ scene, store, worker, M, T, sky, sound, toast, trees: W.trees, get places() { return places; }, mission: () => mission, fleet: () => fleetAll, cars: () => traffic?.cars || [], current, put, arrived, home() { fleetAll.forEach((v, i) => put(v, ...HOME[i])); arrived(); }, freeze(v) { paused = v; } });
   input = new Input($('#c'), onInput); document.body.classList.toggle('touch', input.touch); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   worker.onmessage = onSim;
   applyVideo(); addEventListener('resize', resize); await load('free'); booted = true; tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame);
-  places = new Places(scene, renderer, Q.reach, Q.detail, W.trees); traffic = new Traffic(scene, renderer, Q.cars, Q.detail);
+  places = new Places(scene, renderer, Q.reach, Q.detail, W.trees); places.loose = loose; traffic = new Traffic(scene, renderer, Q.cars, Q.detail);
   if (early.length < FLEET.length) loadFleet(renderer, FLEET.slice(2)).then(late => [D, loader, roller].forEach((v, i) => v.attach(late[i]))).catch(console.warn);
-  window.__game = { car, open, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
+  window.__game = { car, open, get loose() { return loose; }, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
 }
 let fixed = false; const stats = { fps: 0 };
 function buildProps(P) {
-  const add = (n, x, z, ry = 0, f = {}) => { const o = P[n].clone(); o.position.set(x, baseHeight(x, z, false), z); o.rotation.y = ry; scene.add(o); props.push({ o, x, z, ...f }); return o; };
+  const add = (n, x, z, ry = 0, f = {}) => { const o = P[n].clone(); o.position.set(x, baseHeight(x, z, false), z); o.rotation.y = ry; scene.add(o); const p = { o, x, z, ...f }; props.push(p); (looseProps ||= []).push([n, p]); return o; };
   for(const [x,z,r] of [[30,38,.45],[31,39.6,.4],[-32,-28,-.4]]) add('pipe',x,z,r,{up:.62});
   for(const [x,z] of [[28,29],[25,33],[-30,-30],[-28,-32]]) add('barrier',x,z,.5);
   for (const side of [-1,1]) for (let i=-30;i<=30;i+=10) {
@@ -141,16 +145,16 @@ function buildProps(P) {
   for (const [x, z] of [[PAD.x0, PAD.z0], [PAD.x1, PAD.z0], [PAD.x0, PAD.z1], [PAD.x1, PAD.z1], [26, 3.2], [30, 3.2], [26, -3.4], [30, -3.4], ...[...Array(8).keys()].map(i => [HAUL.x + Math.cos(i * .785 + .39) * HAUL.r, HAUL.z + Math.sin(i * .785 + .39) * HAUL.r])]) add('stake', x, z);
 }
 const eu = new THREE.Vector3(0, 1, 0), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
-function placeProps(dt) { for (const p of props) { if (typeof p.fixed === 'number') { p.o.position.y = p.fixed; continue; } const g = M.h(p.x, p.z) - .02 + (p.up || 0), k = dt > .2 ? 1 : Math.min(1, dt * 6); p.vy = (p.vy || 0); if (p.o.position.y > g + .02) { p.vy += 9.8 * dt; p.o.position.y = Math.max(g, p.o.position.y - p.vy * dt); } else { p.vy = 0; p.o.position.y += (g - p.o.position.y) * k; } const e = .5, n = new THREE.Vector3(M.h(p.x - e, p.z) - M.h(p.x + e, p.z), 2 * e, M.h(p.x, p.z - e) - M.h(p.x, p.z + e)).normalize(); qa.setFromUnitVectors(eu, n); qb.setFromAxisAngle(eu, p.o.rotation0 ??= p.o.rotation.y); p.o.quaternion.slerp(qa.multiply(qb), k); if (p.up !== -.05) for (const V of [M,T,...[D,loader,roller].filter(v=>v.unlocked)]) { const dx = p.x - V.x, dz = p.z - V.z, c = Math.cos(V.yaw), s = Math.sin(V.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c; if (Math.abs(lx) < (V === T ? 3.9 : 2.5) && Math.abs(lz) < 1.75) { const a = 1.8 - Math.abs(lz), g = Math.sign(lz) || 1; p.x += s * g * a * .3; p.z += c * g * a * .3; p.o.position.x = p.x; p.o.position.z = p.z; } } } }
+function placeProps(dt) { for (const p of props) { if (p.loose) continue; if (typeof p.fixed === 'number') { p.o.position.y = p.fixed; continue; } const g = M.h(p.x, p.z) - .02 + (p.up || 0), k = dt > .2 ? 1 : Math.min(1, dt * 6); p.vy = (p.vy || 0); if (p.o.position.y > g + .02) { p.vy += 9.8 * dt; p.o.position.y = Math.max(g, p.o.position.y - p.vy * dt); } else { p.vy = 0; p.o.position.y += (g - p.o.position.y) * k; } const e = .5, n = new THREE.Vector3(M.h(p.x - e, p.z) - M.h(p.x + e, p.z), 2 * e, M.h(p.x, p.z - e) - M.h(p.x, p.z + e)).normalize(); qa.setFromUnitVectors(eu, n); qb.setFromAxisAngle(eu, p.o.rotation0 ??= p.o.rotation.y); p.o.quaternion.slerp(qa.multiply(qb), k); } }
 
 let resetDone = null, booted = false;
-async function load(id) { const saved = id === 'free' && open && booted ? await open.edits() : null; if (open) open.live = false; if (id !== 'free') { FAR.fresh(); sky.set(10); } T.zone = null; trails.reset(); foliageTimer = 0; mission = id; const m = MISSIONS[id]; lake = LAKE.level; $('#lake').value = lake; $('#lakeV').textContent = lake.toFixed(1) + ' m'; won = false; holdT = played = 0; deps = []; M.reset(m.start); T.reset(m.truck || TRUCK0); if (active) use(0, true); fx.clear(); sm.init = false; U.grade.value = id === 'pad' ? 1 : id === 'pave' ? 2 : id === 'stock' ? 3 : 0; ready = false; busy = true; resetId++; Object.assign(look, { yaw: 0, pitch: 0 }); worker.postMessage({ type: 'job', job: null }); worker.postMessage({ type: 'reset', id: resetId, opts: m.opts, save: saved }); return new Promise(r => resetDone = r); }
+async function load(id) { if (open?.live) open.save(true); const saved = id === 'free' && open && booted ? await open.edits() : null; if (open) open.live = false; if (id !== 'free') { FAR.fresh(); sky.set(10); } T.zone = null; trails.reset(); foliageTimer = 0; mission = id; loose?.reset(); const m = MISSIONS[id]; lake = LAKE.level; $('#lake').value = lake; $('#lakeV').textContent = lake.toFixed(1) + ' m'; won = false; holdT = played = 0; deps = []; M.reset(m.start); T.reset(m.truck || TRUCK0); if (active) use(0, true); fx.clear(); sm.init = false; U.grade.value = id === 'pad' ? 1 : id === 'pave' ? 2 : id === 'stock' ? 3 : 0; ready = false; busy = true; resetId++; Object.assign(look, { yaw: 0, pitch: 0 }); worker.postMessage({ type: 'job', job: null }); worker.postMessage({ type: 'reset', id: resetId, opts: m.opts, save: saved }); return new Promise(r => resetDone = r); }
 function onSim({ data: d }) {
   if (d.dump) { open.dumped(d.dump); return; }
   if (d.reset !== undefined) { if (d.reset !== resetId) { back = d.buf; return; } ready = true; shifting = 0; } else if (!ready) { back = d.buf; return; }
   if (d.left) keepEdits(d.left);
-  if (d.org[0] !== ORG.x || d.org[1] !== ORG.z) { trails.shift(...d.org); [ORG.x, ORG.z] = d.org; U.org.value.set(...d.org); W.far.position.set(d.org[0], 0, d.org[1]); shifting = 0; foliageTimer = 0; }
-  busy = false; if (buf) back = buf; buf = d.buf; metrics = d.metrics; simMs += ((d.ms || 0) - simMs) * .1; U.T0.value.image.data = buf.T0; U.T1.value.image.data = buf.T1; U.T2.value.image.data = buf.T2; U.T0.value.needsUpdate = U.T1.value.needsUpdate = U.T2.value.needsUpdate = true; M.T0 = buf.T0;
+  if (d.org[0] !== ORG.x || d.org[1] !== ORG.z) { trails.shift(...d.org); [ORG.x, ORG.z] = d.org; U.org.value.set(...d.org); W.far.position.set(d.org[0], 0, d.org[1]); W.shift(...d.org); wetT = 0; shifting = 0; foliageTimer = 0; }
+  busy = false; if (buf) back = buf; buf = d.buf; metrics = d.metrics; simMs += ((d.ms || 0) - simMs) * .1; U.T0.value.image.data = buf.T0; U.T1.value.image.data = buf.T1; U.T2.value.image.data = buf.T2; U.T0.value.needsUpdate = U.T1.value.needsUpdate = U.T2.value.needsUpdate = true; M.T0 = buf.T0; if (W && --wetT < 0) { wetT = 8; W.wet(buf.T0); }
   if(d.loaded?.got){loader.moisture=(loader.moisture*loader.load+d.loaded.moist)/(loader.load+d.loaded.got);loader.load+=d.loaded.got;if(loader.inZone())loader.delivered-=d.loaded.got;}
   if(mission==='pave' && !ORG.x && !ORG.z){
     const cell=v=>Math.round((v+HALF)/DX);
@@ -161,17 +165,17 @@ function onSim({ data: d }) {
   if (d.dug) { if (d.dug.got > 0) M.moisture = (M.load*M.moisture+Math.max(d.dug.moist||0,d.dug.got*M.film.y))/(M.load+d.dug.got); M.load += d.dug.got; M.wat = Math.max(0, M.wat + d.water); M.digRate = Math.min(4, (M.digRate || 0) + (d.dug.got + d.dug.shoved) * 4); if (d.dug.firm > .02 && Math.random() < .4) sound.hit(Math.min(.5, d.dug.firm * 6), 60 + Math.random() * 40); }
   if (d.reset !== undefined) { M.reset(MISSIONS[mission].start); T.reset(MISSIONS[mission].truck || TRUCK0); const own = i => mission === 'free' && open?.state.owned.includes(i); D.reset(wins()>0||own(2),mission==='pad');
     loader.reset(wins()>=2||own(3));roller.reset(wins()>=3||own(4));car.reset({x:HOME[5][0],z:HOME[5][1],yaw:HOME[5][2]});car.root.visible=mission==='free';
-    $('#bDozer').textContent=D.unlocked?'Dozer':'Dozer 🔒';
+    $('#bDozer').textContent=tr('Dozer')+(D.unlocked?'':' 🔒');
     placeProps(1); resetDone && resetDone(); }
 }
 function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), loader:loader.cuts, loaderRoom:Math.max(0,2-loader.load),drum:roller.marks, digs: M.digs.concat(D.cuts), deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake, rain: sky.rain }; if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); if(D.moving>.02) m.track=(m.track||[]).concat(D.trackPts()); loader.cuts=[];roller.marks=[];D.cuts=[]; M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
 // Keeps the simulated ground around whatever is being driven, leading a little in the direction of travel.
 function follow(V) {
-  if (shifting && performance.now() - shifting < 9000) return; const v = (V.speed || 0) * 1.3, x = V.x + Math.cos(V.yaw) * v, z = V.z - Math.sin(V.yaw) * v; if (Math.max(Math.abs(x - ORG.x), Math.abs(z - ORG.z)) < 22) return;
+  if (shifting && performance.now() - shifting < 9000) return; const v = (V.speed || 0) * 1.3, x = V.x + Math.cos(V.yaw) * v, z = V.z - Math.sin(V.yaw) * v; if (Math.max(Math.abs(x - ORG.x), Math.abs(z - ORG.z)) < (mission === 'free' ? 22 : 47)) return;
   const o = [Math.round(x / STEP) * STEP, Math.round(z / STEP) * STEP]; if (o[0] === ORG.x && o[1] === ORG.z) return; shifting = performance.now(); worker.postMessage({ type: 'move', org: o });
 }
 
-function start(id) { if(wins()<(MISSIONS[id].requires||0))return Promise.resolve(); return load(id).then(() => { mode = 'play'; if(MISSIONS[id].vehicle)use(MISSIONS[id].vehicle,true); paused = false; if (id === 'free') { sky.hour = open.state.hour ?? 10; const a = open.resume(); use(a, true); arrived(); } document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; if (id !== 'free') { $('#mName').textContent = MISSIONS[id].name; $('#brief').textContent = MISSIONS[id].brief; $('#tip').textContent = MISSIONS[id].tip; $('#prog').hidden = false; } $('#stat').hidden = $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
+function start(id) { if(wins()<(MISSIONS[id].requires||0))return Promise.resolve(); return load(id).then(() => { mode = 'play'; if(MISSIONS[id].vehicle)use(MISSIONS[id].vehicle,true); paused = false; if (id === 'free') { sky.hour = open.state.hour ?? 10; const a = open.resume(); loose.resume(); use(a, true); arrived(); } document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; if (id !== 'free') { $('#mName').textContent = tr(MISSIONS[id].name); $('#brief').textContent = tr(MISSIONS[id].brief); $('#tip').textContent = tr(MISSIONS[id].tip); $('#prog').hidden = false; } $('#stat').hidden = $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
 function arrived() { sm.init = false; treeAt = [1e6, 0]; foliageTimer = 0; shifting = 0; follow(current()); }
 function menu() { open.save(true); mode = 'menu'; paused = false; document.body.classList.remove('play'); $('#menu').hidden = false; $('#win').hidden = $('#pause').hidden = $('#help').hidden = true; renderCards(); }
 const objectives = {
@@ -184,35 +188,35 @@ const objectives = {
   pave:'Compact the north lane',
   free: 'Villages, roads, contracts and 1 km of land'
 };
-function renderCards() { const d = store.get('done', {}); $('#cards').innerHTML = Object.entries(MISSIONS).map(([k, m], i) => `<button class="card" ${wins()<m.requires?'disabled':''} data-m="${k}"><small>${k==='free'?'∞':'0'+(i+1)}</small><b>${m.name}</b><em>${d[k] ? '✓ '+fmt(d[k]) : '›'}</em><span>${wins()<m.requires?"Unlock after "+m.requires+" missions":objectives[k]}</span></button>`).join(''); }
+function renderCards() { const d = store.get('done', {}); $('#cards').innerHTML = Object.entries(MISSIONS).map(([k, m], i) => `<button class="card" ${wins()<m.requires?'disabled':''} data-m="${k}"><small>${k==='free'?'∞':'0'+i}</small><b>${tr(m.name)}</b><em>${d[k] ? '✓ '+fmt(d[k]) : '›'}</em><span>${wins()<m.requires?tr('Unlock after {0} missions',m.requires):tr(objectives[k])}</span></button>`).join(''); }
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, CAMS = ['Cab view', 'Outside view', 'Bucket view'];
-function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1800); }
+function toast(t) { const e = $('#toast'); e.textContent = tr(t); e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1800); }
 const HOME = [[-3.7, 0, 0], [-11.6, 1.1, Math.PI], [-24, -4, 0], [16, 23, 0], [-19, -39, 0], [8, 45.5, 0]];
 const TRUCK0 = { x: -11.6, z: 1.1, yaw: Math.PI };
 function current(){return [M,T,D,loader,roller,car][active];}
 function use(i,quiet){
   if(i===5 && mission!=='free'){toast('The pickup is for the open world');return;}
-  if((i===3||i===4) && ![loader,roller][i-3].unlocked){if(mission==='free')showFleet();else toast('Complete '+(i-1)+' missions to unlock');return;}
+  if((i===3||i===4) && ![loader,roller][i-3].unlocked){if(mission==='free')showFleet();else toast(tr('Complete {0} missions to unlock',i-1));return;}
   document.body.classList.toggle('loader',i===3);
   if(i===2 && !D.unlocked){if(mission==='free'){showFleet();return;}toast('Complete one mission to unlock the bulldozer');return;}
   active=i;
   document.body.classList.toggle('truck',!!i);
   document.body.classList.toggle('dozer',i===2);
-  document.querySelector('.liftLabel').textContent=i===3?'Lift · ← curl → dump':i===4?'Roll':i===2?'Blade':'Tip bed';
+  document.querySelector('.liftLabel').textContent=tr(i===3?'Lift · ← curl → dump':i===4?'Roll':i===2?'Blade':'Tip bed');
   if(input.drive) setDrive(false,true);
   sm.init=false; look.yaw=look.pitch=0;
   if(i>=2) {if(camMode===2)camMode=1;look.oy=2.64;look.op=.42;look.dist=10;}
-  if(mission!=='free')$('#tip').textContent=i===2?'Lower the blade to skim the surface, then drive forward to push soil.':MISSIONS[mission].tip;
-  $('#bSwitch').textContent=i?'Excavator':'Truck';
-  $('#bDozer').textContent=i===2?'Truck':D.unlocked?'Dozer':'Dozer 🔒';
-  $('#stickR .t.tr').textContent=i===3?'Lift':i===4?'':i===2?'Blade up':'Bed up';
-  $('#stickR .b.tr').textContent=i===3?'Lower':i===4?'':i===2?'Blade down':'Bed down';
+  if(mission!=='free')$('#tip').textContent=tr(i===2?'Lower the blade to skim the surface, then drive forward to push soil.':MISSIONS[mission].tip);
+  $('#bSwitch').textContent=tr(i?'Excavator':'Truck');
+  $('#bDozer').textContent=i===2?tr('Truck'):tr('Dozer')+(D.unlocked?'':' 🔒');
+  $('#stickR .t.tr').textContent=tr(i===3?'Lift':i===4?'':i===2?'Blade up':'Bed up');
+  $('#stickR .b.tr').textContent=tr(i===3?'Lower':i===4?'':i===2?'Blade down':'Bed down');
   $('#btns').classList.toggle('open',mission==='free');
   if(!quiet) toast(['Excavator','Dump truck','Bulldozer','Wheel loader','Road roller','Pickup'][i]);
 }
 function showFleet(){
-  document.querySelectorAll('#fleetMenu [data-vehicle]').forEach(b=>{const i=+b.dataset.vehicle,v=[M,T,D,loader,roller,car][i],need=i-1,free=mission==='free';b.hidden=i===5&&!free;b.classList.toggle('ghost',i!==active);b.querySelector('span').textContent=i===active?'Driving now':v.unlocked===false?(free?'Buy for '+rs(PRICE[i])+' or finish '+need+' mission'+(need>1?'s':''):'Finish '+need+' mission'+(need>1?'s':'')):'';});
-  $('#fleetMoney').textContent=mission==='free'?'You have '+rs(open.state.money):'';$('#fleetMenu').hidden=false;
+  document.querySelectorAll('#fleetMenu [data-vehicle]').forEach(b=>{const i=+b.dataset.vehicle,v=[M,T,D,loader,roller,car][i],need=i-1,free=mission==='free';b.hidden=i===5&&!free;b.classList.toggle('ghost',i!==active);b.querySelector('span').textContent=i===active?tr('Driving now'):v.unlocked===false?(free?tr(need>1?'Buy for {0} or finish {1} missions':'Buy for {0} or finish 1 mission',rs(PRICE[i]),need):tr(need>1?'Finish {0} missions':'Finish 1 mission',need)):'';});
+  $('#fleetMoney').textContent=mission==='free'?tr('You have {0}',rs(open.state.money)):'';$('#fleetMenu').hidden=false;
 }
 function pickFleet(i){
   const v=[M,T,D,loader,roller,car][i];
@@ -228,7 +232,7 @@ function cycleCam(){
   toast(active>=2 && camMode===2?'Tool view':CAMS[camMode]);
 }
 function setDrive(v, quiet) { input.drive = v; document.body.classList.toggle('drive', v); $('#bDrive').setAttribute('aria-pressed', v); if (!quiet) toast(v ? 'Driving: left stick moves the tracks' : 'Digging controls'); }
-function setPause(v) { if (mode !== 'play' || won===true) return; if (!$('#mapView').hidden) { open.close(); if (!v) return; } paused = v; const again = $('#bRetry'); delete again.dataset.sure; again.textContent = mission === 'free' ? 'Start the world again' : 'Restart mission'; if (v) open.save(true); $('#pause').hidden = !v; }
+function setPause(v) { if (mode !== 'play' || won===true) return; if (!$('#mapView').hidden) { open.close(); if (!v) return; } paused = v; const again = $('#bRetry'); delete again.dataset.sure; again.textContent = tr(mission === 'free' ? 'Start the world again' : 'Restart mission'); if (v) open.save(true); $('#pause').hidden = !v; }
 function onInput(t, a, b) {
   if(!$('#settings').hidden){if(a==='Escape') closeSettings();return;}
   if(paused && a!=='Escape') return;
@@ -248,7 +252,7 @@ window.__back = () => {
   return true;
 };
 let fovAdd = 0; const toggleMute = () => { sound.mute(!sound.muted); store.set('mute', sound.muted); $('#bSound').setAttribute('aria-pressed', !sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); };
-document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle)pickFleet(+b.dataset.vehicle); if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(mission!=='free'&&wins()<2)use(active===2?1:2);else showFleet(); break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': if (mission === 'free') { if (b.dataset.sure) open.wipe(); else { b.dataset.sure = 1; b.textContent = 'Tap again to erase the world'; } break; } case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle)pickFleet(+b.dataset.vehicle); if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(mission!=='free'&&wins()<2)use(active===2?1:2);else showFleet(); break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': if (mission === 'free') { if (b.dataset.sure) open.wipe(); else { b.dataset.sure = 1; b.textContent = tr('Tap again to erase the world'); } break; } case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
 $('#lake').oninput = e => { lake = +e.target.value; $('#lakeV').textContent = lake.toFixed(1) + ' m'; };
 function fields(q) {
   $('#shadows').value=q.shadow;
@@ -261,7 +265,7 @@ function openSettings(){
   $('#settings').hidden=false;
   $('#quality').value=level;
   $('#quality').disabled=mode==='play';
-  $('#settingsNote').textContent=mode==='play'?'Change the overall preset from the mission list. Other settings apply immediately.':'Changing the overall preset reloads the site.';
+  $('#settingsNote').textContent=tr(mode==='play'?'Change the overall preset from the mission list. Other settings apply immediately.':'Changing the overall preset reloads the site.');
   fields({...Q,...preferences});
   $('#shadows').focus();
 }
@@ -282,6 +286,11 @@ function applyVideo(){
   }
   resize();
 }
+// Language: English unless the player picks another one. It changes at once, everywhere.
+$('#langs').innerHTML=Object.entries(LANGS).map(([k,l])=>`<option value="${k}">${l.name}</option>`).join('');
+$('#langs').onchange=e=>{store.set('lang',e.target.value);setLang(e.target.value);};
+onLang(()=>{$('#langs').value=lang();if(!M||!open)return;renderCards();use(active,true);if(mission==='free')open.panel();else{$('#mName').textContent=tr(MISSIONS[mission].name);$('#brief').textContent=tr(MISSIONS[mission].brief);}if(!$('#settings').hidden)$('#settingsNote').textContent=tr(mode==='play'?'Change the overall preset from the mission list. Other settings apply immediately.':'Changing the overall preset reloads the site.');$('#bRetry').textContent=tr(mission==='free'?'Start the world again':'Restart mission');});
+setLang(store.get('lang','en'));
 $('#settingsOpen').onclick=$('#pauseSettings').onclick=openSettings;
 $('#cancelSettings').onclick=closeSettings;
 $('#quality').onchange=e=>fields(presets[e.target.value]);
@@ -335,7 +344,7 @@ function camera(dt) {
 /* ------------------------------------------------------- cab instruments */
 let scrT = 0; const F = (x, s, w = 700) => { x.font = `${w} ${s}px "Barlow Condensed", "Arial Narrow", sans-serif`; };
 function drawScreens() {
-  const { tablet: T, monitor: Mo } = M.screens, x = T.x, w = 384, h = 512, ms = MISSIONS[mission], tip = M.tip; if (!tip) return; const dirx = Math.cos(M.yaw + M.swing), dirz = -Math.sin(M.yaw + M.swing);
+  MISSIONS.free.target = open?.job?.y ?? 0; MISSIONS.free.name = open?.job?.name || 'Open world'; const { tablet: T, monitor: Mo } = M.screens, x = T.x, w = 384, h = 512, ms = MISSIONS[mission], tip = M.tip; if (!tip) return; const dirx = Math.cos(M.yaw + M.swing), dirz = -Math.sin(M.yaw + M.swing);
   x.fillStyle = '#0b0d10'; x.fillRect(0, 0, w, h); const gr = x.createLinearGradient(0, 34, 0, 270); gr.addColorStop(0, '#c9d6de'); gr.addColorStop(1, '#e8ebe6'); x.fillStyle = gr; x.fillRect(0, 34, w, 236); F(x, 20); x.fillStyle = '#e9ecef'; x.textAlign = 'left'; x.fillText(ms.name, 12, 24); x.textAlign = 'right'; x.fillText(fmt(played), w - 12, 24);
   const S = 27, ox = 62, oy = 178, gy = M.y, X = d => ox + d * S, Y = y => oy - (y - gy) * S; x.save(); x.beginPath(); x.rect(0, 34, w, 236); x.clip(); x.beginPath(); x.moveTo(0, 270); for (let d = -2.3; d < 12.2; d += .2) x.lineTo(X(d), Y(M.h(M.x + dirx * d, M.z + dirz * d))); x.lineTo(w, 270); x.closePath(); x.fillStyle = '#6d4c33'; x.fill();
   x.fillStyle = 'rgba(38,120,190,.75)'; for (let d = -2.2; d < 12.2; d += .1) { const a = M.x + dirx * d, b = M.z + dirz * d, dp = M.h(a, b, 3); if (dp > .03) x.fillRect(X(d), Y(M.h(a, b, 1)), S * .1 + 1, dp * S); } if (mission !== 'free') { x.strokeStyle = '#0f8f3c'; x.setLineDash([9, 6]); x.lineWidth = 3; x.beginPath(); x.moveTo(0, Y(ms.target)); x.lineTo(w, Y(ms.target)); x.stroke(); x.setLineDash([]); }
@@ -346,7 +355,7 @@ function drawScreens() {
 }
 
 /* ---------------------------------------------------------------- loop */
-let falling = [];
+let falling = [], wetT = 0;
 function tickGame(dt) {
   const on = mode === 'play' && !paused; if (!ready || !M.T0) return; const inp = on ? input.read() : { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; if (input.override) Object.assign(inp, input.override);
   if (!paused) { time += dt; U.time.value = time; const Z = { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; M.update(dt, active ? Z : inp, fx); T.update(dt, active===1 ? inp : Z, fx); D.update(dt,active===2 ? inp : Z);
@@ -354,18 +363,18 @@ function tickGame(dt) {
     trails.update(M,T,D,loader);
     if (falling.length) { for (const t of falling) { t.fall = Math.min(1.52, t.fall + dt * (.15 + t.fall * 1.6)); if (t.fall >= 1.52) t.gone = (t.gone || 0) + dt; } falling = falling.filter(t => (t.gone || 0) < .5); W.trees.write(); }
     places?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), Math.min(1, Math.max(0, (sky.dark - .3) * 2.2)), current()); if (mission === 'free') traffic?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), [M,T,D,loader,roller,car].filter(v => v.unlocked !== false), d => d < 60 && sound.horn(1 - d / 60)); if (on && mission === 'free') open.update(dt, metrics);
-    if((loader.unlocked||mission==='free') && $('#bDozer').textContent!=='Fleet')$('#bDozer').textContent='Fleet';
+    if((loader.unlocked||mission==='free') && $('#bDozer').textContent!==tr('Fleet'))$('#bDozer').textContent=tr('Fleet');
     foliageTimer -= dt;
     if (foliageTimer <= 0) { refreshFerns?.(M, cam.position); foliageTimer = .25; }
     follow(current()); AIM[active].yaw = current().yaw + (active ? 0 : M.swing); sky.update(dt, mode === 'play' && mission === 'free', current(), AIM[active]); if (Math.hypot(cam.position.x - treeAt[0], cam.position.z - treeAt[1]) > 7 || W.trees.changed) { W.trees.changed = false; treeAt = [cam.position.x, cam.position.z]; W.trees.refresh(...treeAt); }
-    fx.update(dt, (x, z, c) => M.h(x, z, c), buf.T0, buf.T1, cam, M.tip, Q); placeProps(dt); pump(dt); }
-    if (on) { played += dt; $('#load2').textContent = active===5 ? 'Pickup' : active===3 ? 'Loader '+loader.load.toFixed(2)+' / 2 m³' : active===4 ? 'Roller '+Math.abs(roller.speed*3.6).toFixed(1)+' km/h' : active===2 ? `Blade ${(D.lift*100).toFixed(0)} cm · ${Math.abs(D.speed*3.6).toFixed(1)} km/h` : active ? `Truck ${T.load.toFixed(1)} / ${TRUCK_CAP} m³` + ((mission === 'haul' || T.zone) && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - (T.zone || HAUL).x, T.tip[2] - (T.zone || HAUL).z); return d < (T.zone || HAUL).r ? '. Tip here' : `. Rear is ${d.toFixed(0)} m from the marked area`; })() : '') : `Bucket ${M.load.toFixed(1)} m³, truck ${T.load.toFixed(1)} m³`; const M_ = current(); const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); }
+    fx.update(dt, (x, z, c) => M.h(x, z, c), buf.T0, buf.T1, cam, M.tip, Q); loose.update(dt, (x, z, c) => M.h(x, z, c)); placeProps(dt); pump(dt); }
+    if (on) { played += dt; $('#load2').textContent = active===5 ? tr('Pickup') : active===3 ? tr('Loader {0} / 2 m³',loader.load.toFixed(2)) : active===4 ? tr('Roller {0} km/h',Math.abs(roller.speed*3.6).toFixed(1)) : active===2 ? tr('Blade {0} cm · {1} km/h',(D.lift*100).toFixed(0),Math.abs(D.speed*3.6).toFixed(1)) : active ? tr('Truck {0} / {1} m³',T.load.toFixed(1),TRUCK_CAP) + ((mission === 'haul' || T.zone) && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - (T.zone || HAUL).x, T.tip[2] - (T.zone || HAUL).z); return d < (T.zone || HAUL).r ? tr('. Tip here') : tr('. Rear is {0} m from the marked area',d.toFixed(0)); })() : '') : tr('Bucket {0} m³, truck {1} m³',M.load.toFixed(1),T.load.toFixed(1)); const M_ = current(); const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); }
       const unlockedNow=!D.unlocked;
       const prize=!loader.unlocked && wins()>=2?'Wheel loader':!roller.unlocked && wins()>=3?'Road roller':'';
       if(wins()>=2 && !loader.unlocked)loader.reset(true);
       if(wins()>=3 && !roller.unlocked)roller.reset(true);
-      if(unlockedNow){D.reset(true);$('#bDozer').textContent='Dozer';}
-      $('#winT').textContent = MISSIONS[mission].name; $('#winS').textContent = `Finished in ${fmt(played)}. Best ${fmt(d[mission])}.${unlockedNow?" Bulldozer unlocked. Press B or tap Dozer.":prize?" "+prize+" unlocked in Fleet.":""}`; $('#win').hidden = false; } }
+      if(unlockedNow){D.reset(true);$('#bDozer').textContent=tr('Dozer');}
+      $('#winT').textContent = tr(MISSIONS[mission].name); $('#winS').textContent = tr('Finished in {0}. Best {1}.',fmt(played),fmt(d[mission]))+(unlockedNow?tr(' Bulldozer unlocked. Press B or tap Dozer.'):prize?tr(' {0} unlocked in Fleet.',tr(prize)):''); $('#win').hidden = false; } }
     if (M_.stuck && (stuckT += dt) > .8) { toast(M_.depth > .9 ? 'Too deep to drive further' : 'The way is blocked. Turn, or level the ground first'); stuckT = -4; } else if (!M_.stuck) stuckT = Math.min(0, stuckT + dt); }
   const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, active ? { ...current(), digging: Math.max(D.digging,M.digging), spilling: Math.max(T.spilling, M.spilling) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play');
 }

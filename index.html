@@ -21,6 +21,15 @@
 <link rel="modulepreload" href="js/fleet.js">
 <link rel="modulepreload" href="js/terrain.js">
 <link rel="modulepreload" href="js/sim.js">
+<link rel="modulepreload" href="js/land.js">
+<link rel="modulepreload" href="js/far.js">
+<link rel="modulepreload" href="js/sky.js">
+<link rel="modulepreload" href="js/places.js">
+<link rel="modulepreload" href="js/traffic.js">
+<link rel="modulepreload" href="js/car.js">
+<link rel="modulepreload" href="js/open.js">
+<link rel="modulepreload" href="js/loose.js">
+<link rel="modulepreload" href="js/i18n.js">
 </head>
 <body>
 <canvas id="c" aria-label="Excavator game view"></canvas>
@@ -37,7 +46,7 @@
 <div class="modal" id="help" hidden><div class="box"><h2>Controls</h2>
 <table class="desk"><tr><th>Arm out / in</th><td><kbd>W</kbd> <kbd>S</kbd></td></tr><tr><th>Swing left / right</th><td><kbd>A</kbd> <kbd>D</kbd></td></tr><tr><th>Boom up / down</th><td><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>I</kbd> <kbd>K</kbd></td></tr><tr><th>Bucket curl / dump</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>J</kbd> <kbd>L</kbd></td></tr><tr><th>Drive</th><td>Hold <kbd>Shift</kbd> + <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td></tr><tr><th>Dump truck</th><td><kbd>T</kbd> to switch. <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to drive, <kbd>↑</kbd> <kbd>↓</kbd> to tip the bed</td></tr><tr><th>Look and zoom</th><td>Drag and scroll. <kbd>F</kbd> centres the view</td></tr><tr><th>Camera, reset, sound</th><td><kbd>C</kbd> <kbd>R</kbd> <kbd>M</kbd></td></tr></table>
 <table class="mob"><tr><th>Left stick</th><td>Up and down moves the arm. Sideways swings the cab.</td></tr><tr><th>Right stick</th><td>Pull down to raise the boom, push up to lower it. Left curls the bucket, right dumps it.</td></tr><tr><th>Drive</th><td>Tap Drive, then steer the tracks with the left stick.</td></tr><tr><th>Truck</th><td>Tap Truck to switch. Left stick drives, right stick tips the bed.</td></tr><tr><th>Look</th><td>Drag anywhere on the view. Pinch to zoom.</td></tr></table>
-<p><b>Bulldozer</b> · Complete any mission to unlock. Press B or tap Dozer. Drive with WASD and raise or lower the blade with ↑ ↓, or use the two sticks.</p><p><b>Wheel loader</b> (4, after two missions) · Drive into a pile with the bucket down, curl with ←, lift with ↑, dump with →. <b>Road roller</b> (5, after three) · Drive back and forth to pack the ground.</p><p><b>Open world</b> · Press N or tap the map for contracts and fast travel. Press 6 for the pickup. Fill up at the fuel station. R puts a stuck machine back on level ground. The world saves itself.</p><p><b>To dig:</b> lower the boom until the teeth touch the soil, pull the arm in while curling the bucket, then raise the boom. Swing over the gap and dump.</p><button id="bHelpX">Got it</button></div></div>
+<p><b>Bulldozer</b> · Complete any mission to unlock. Press B or tap Dozer. Drive with WASD and raise or lower the blade with ↑ ↓, or use the two sticks.</p><p><b>Wheel loader</b> (4, after two missions) · Drive into a pile with the bucket down, curl with ←, lift with ↑, dump with →. <b>Road roller</b> (5, after three) · Drive back and forth to pack the ground.</p><p><b>Open world</b> · Press N or tap the map for contracts and fast travel. Press 6 for the pickup. Fill up at the fuel station. R puts a stuck machine back on level ground. The world saves itself.</p><p><b>Knock things over</b> · Fences break, posts fall, and boulders, bales, cones and pipes can be pushed. Curl the bucket under small ones to lift them into the truck.</p><p><b>To dig:</b> lower the boom until the teeth touch the soil, pull the arm in while curling the bucket, then raise the boom. Swing over the gap and dump.</p><button id="bHelpX">Got it</button></div></div>
 <div class="modal" id="pause" hidden><div class="box"><h2>Paused</h2><button id="bResume">Resume</button><button id="pauseSettings" class="ghost">Settings</button><button id="bRetry" class="ghost">Restart mission</button><button id="bMenu" class="ghost">Mission list</button></div></div>
 <div class="modal low" id="win" hidden><div class="box"><h2 id="winT"></h2><p id="winS"></p><button id="bNext">Next mission</button><button id="bStay" class="ghost">Keep digging</button><button id="bAgain" class="ghost">Play again</button><button id="bMenu2" class="ghost">Mission list</button></div></div>
 <div class="modal" id="fleetMenu" hidden><div class="box"><h2>Machine fleet</h2>
@@ -51,7 +60,8 @@
 <div class="modal" id="mapView" hidden role="dialog" aria-label="World map"><div class="box"><canvas id="bigmap"></canvas><div class="side"><div id="mapInfo"></div><div class="row"><button id="mapGo">Go there</button><button id="mapTake" class="ghost">Take job</button></div><div id="mapList"></div><button id="mapClose" class="ghost">Close map</button></div></div></div>
 <div class="modal" id="settings"  hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
  <div class="box">
-  <h2 id="settingsTitle">Graphics settings</h2>
+  <h2 id="settingsTitle">Settings</h2>
+  <label>Language <select id="langs"></select></label>
   <label>Graphics <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
   <label>Shadow detail<select id="shadows"><option value="1024">Low</option><option value="2048">High</option><option value="4096">Ultra</option></select></label>
   <label>Render resolution<select id="resolution"><option value="0">Adaptive</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
