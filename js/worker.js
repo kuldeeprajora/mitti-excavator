@@ -9,7 +9,7 @@ onmessage = ({ data: m }) => {
   const t0 = performance.now(), out = { got: 0, shoved: 0, firm: 0 }; let water = 0;
   if (m.lake !== undefined) sim.lakeTarget = m.lake;
   for (const d of m.deposits) d[3] ? sim.addWater(d[0], d[1], d[2]) : sim.deposit(d[0], d[1], d[2]);
-  for (const d of m.digs) sim.dig(d.p, d.c, Math.max(0, m.room - out.got), d.collect, d.push, out);
+  for (const d of m.digs) sim.dig(d.p, d.c, Math.max(0, m.room - out.got), d.collect, d.push, out, d.teeth);
   if (m.shove) sim.shove(m.shove.pts, m.shove.vx, m.shove.vz);
   if (m.scoop) water = sim.scoopWater(...m.scoop);
   if (m.track) sim.track(m.track);

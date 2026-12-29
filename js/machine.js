@@ -121,7 +121,7 @@ export class Machine {
     this.tip = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2, (e.a[2] + e.b[2]) / 2]; this.mid = W(f.at(.8, .3), 0); this.up = [ax[1], ay[1]]; const L = hypot(...this.up) || 1; const ux = this.up[0] / L, uy = this.up[1] / L;
     this.cap = this.capacity(ux, uy); let dep = 0, sol = 0; for (const p of [e.a, this.tip, e.b]) { dep += max(0, this.h(p[0], p[2]) - p[1]) / 3; sol += this.h(p[0], p[2], 2) < .05 ? 1 / 3 : 0; }
     const v = ed ? [0, 1, 2].map(i => ((e.a[i] + e.b[i]) - (ed.a[i] + ed.b[i])) / 2 / dt) : [0, 0, 0], sp = hypot(...v); this.tipV = v; this.cutDepth = min(1.2, dep) * (.55 + .45 * sol);
-    if (ed && this.warm > .6 && dep > .003 && sp > .02) { const c = -(v[0] * ay[0] + v[1] * ay[1] + v[2] * ay[2]) + .45 * (v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]) > .02, hs = hypot(v[0], v[2]) || 1; this.digs.push({ p: ed, c: e, collect: c, push: [v[0] / hs * .55, v[2] / hs * .55] }); this.digging = min(1, sp * (.4 + dep)); } else this.digging *= .9;
+    if (ed && this.warm > .6 && dep > .003 && sp > .02) { const c = -(v[0] * ay[0] + v[1] * ay[1] + v[2] * ay[2]) + .45 * (v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]) > .02, hs = hypot(v[0], v[2]) || 1; this.digs.push({ teeth:true, p: ed, c: e, collect: c, push: [v[0] / hs * .55, v[2] / hs * .55] }); this.digging = min(1, sp * (.4 + dep)); } else this.digging *= .9;
     this.edge = e; this.shell = []; for (const s of SHELL) for (const z of [-.65, -.33, 0, .33, .65]) this.shell.push(W(f.at(...s), z));
     // ---- load: spills when the bucket can no longer hold it at this angle
     const wh = this.h(this.mid[0], this.mid[2], 1), under = this.h(this.mid[0], this.mid[2], 3) > .15 && this.mid[1] < wh; this.scoop = under && this.load + this.wat < this.cap - .05 ? [this.mid[0], this.mid[2], min(.9 * dt, this.cap - this.load - this.wat)] : null;
@@ -139,7 +139,8 @@ export class Machine {
     const flow = excess > 0 ? (.22+2.9*Math.sqrt(excess))*(1-.46*wetLoad) : 0;
     this.discharge += (flow-this.discharge)*(1-Math.exp(-dt/(.08+.14*wetLoad)));
     if (excess > 0) {
-      const amount = min(excess,this.discharge*dt);
+      const surge=1+(.11+.22*wetLoad)*sin(19*this.warm)*cos(7*this.warm);
+      const amount = min(excess,this.discharge*dt*surge);
       this.load -= amount;
       this.spilling = min(1,this.spilling+amount*12);
       const sign = low[0] > 1 ? 1 : -1;
@@ -166,7 +167,7 @@ export class Machine {
   fillMesh(ux, uy) {
     const tot = this.load + this.wat, show = this.load > .012; this.fill.visible = this.lumps.visible = show; this.water.visible = this.wat > .03; if (!show && !this.water.visible) return;
     const surf = (vol, k) => { let x = ux * k, y = uy * k - (1 - k), l = hypot(x, y) || 1; x /= l; y /= l; let a = -2, b = 2; const A = min(vol, .98) / BW; for (let i = 0; i < 16; i++) { const c = (a + b) / 2; area(clip(PROF, x, y, c).poly) < A ? a = c : b = c; } const c = clip(PROF, x, y, a).cut; return c.length < 2 ? null : { x, y, a: c[0], b: c[c.length - 1] }; };
-    if (show) { const s = surf(this.load, .55); if (!s) { this.fill.visible = this.lumps.visible = false; } else { const p = this.fillGeo.attributes.position, { nx, nz } = this, crown = .10 + .30 * max(0, this.load - .6), at = (u, w) => { const t = u, hp = crown * 4 * t * (1 - t) * (1 - (w * 2 - 1) ** 4 * .8) + .05 * sin(u * 17 + w * 9) * cos(w * 14 - u * 5) * min(1, this.load * 2); return [lerp(s.a[0], s.b[0], t) + s.x * hp, lerp(s.a[1], s.b[1], t) + s.y * hp, (w - .5) * (BW - .02)]; };
+    if (show) { const s = surf(this.load, .55 + .29*this.spilling*(1-.4*this.moisture)); if (!s) { this.fill.visible = this.lumps.visible = false; } else { const p = this.fillGeo.attributes.position, { nx, nz } = this, crown = .10 + .30 * max(0, this.load - .6), at = (u, w) => { const t = u, hp = crown * 4 * t * (1 - t) * (1 - (w * 2 - 1) ** 4 * .8) + .05 * sin(u * 17 + w * 9 + this.spilling*sin(this.warm*13)) * cos(w * 14 - u * 5) * min(1, this.load * 2); return [lerp(s.a[0], s.b[0], t) + s.x * hp, lerp(s.a[1], s.b[1], t) + s.y * hp, (w - .5) * (BW - .02)]; };
       for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) p.setXYZ(j * nx + i, ...at(i / (nx - 1), j / (nz - 1))); p.needsUpdate = true; this.fillGeo.computeVertexNormals(); const m = new THREE.Matrix4(), e = new THREE.Euler(), q = new THREE.Quaternion(), k = min(1, this.load * 2.5); this.lr.forEach((l, i) => { const a = at(.06 + l[0] * .88, .04 + l[1] * .92), z = l[2] * k; m.compose(new THREE.Vector3(...a), q.setFromEuler(e.set(l[3], l[4], 0)), new THREE.Vector3(z, z, z)); this.lumps.setMatrixAt(i, m); }); this.lumps.instanceMatrix.needsUpdate = true; } }
     if (this.water.visible) { const s = surf(tot, 1); if (!s) { this.water.visible = false; return; } const p = this.water.geometry.attributes.position, z = BW / 2 - .01, A = s.a[0] < s.b[0] ? s.a : s.b, B = s.a[0] < s.b[0] ? s.b : s.a; p.setXYZ(0, A[0], A[1], z); p.setXYZ(1, B[0], B[1], z); p.setXYZ(2, A[0], A[1], -z); p.setXYZ(3, B[0], B[1], -z); p.needsUpdate = true; this.water.material.side = THREE.DoubleSide; this.water.geometry.computeVertexNormals(); }
   }

@@ -130,7 +130,9 @@ export class Sim {
   pair(a, b, L) {
     const { B, S, H, W, M, dist, str } = this; const d = H[a] - H[b], ad = d < 0 ? -d : d; if (ad < .3 * L) return 0;
     const hi = d > 0 ? a : b, lo = d > 0 ? b : a, sub = W[hi] > .08;
-    let mv = 0; const ml = (sub ? .42 : .68) * L;
+    let mv = 0; // Damp fines cohere, saturated banks slump, wheel packing resists shear.
+    const moisture=this.wet[hi];
+    const ml = (sub ? .42 : .68+.17*moisture*(1-moisture)*4+.09*this.comp[hi]) * L;
     if (S[hi] > 0 && ad > ml) { mv = Math.min(S[hi], (ad - ml) * .22); S[hi] -= mv; }
     else if (S[hi] <= .01) { const mf = (sub ? 1.15 : 2.1) * str[hi] * L; if (ad > mf) { mv = (ad - mf) * .16; B[hi] -= mv; } }
     if (mv <= 0) return 0;
@@ -150,7 +152,7 @@ export class Sim {
   }
   addWater(x, z, vol) { const k = this.idx(x, z), i = k % N, j = k / N | 0; if (i < 3 || j < 3 || i > N - 4 || j > N - 4) return; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { this.W[k + b * N + a] += vol / 9 / A; this.F[k + b * N + a] = Math.min(1, this.F[k + b * N + a] + .1); } }
   // sweep the cutting edge p->c (each {a:[x,y,z], b:[x,y,z]}). Soil above the edge is cut.
-  dig(p, c, room, collect, push, out) {
+  dig(p, c, room, collect, push, out, teeth=false) {
     const { B, S, H, W, dist, comp } = this; let got = 0, shoved = 0, firm = 0;
     const mv = Math.max(Math.hypot(c.a[0] - p.a[0], c.a[1] - p.a[1], c.a[2] - p.a[2]), Math.hypot(c.b[0] - p.b[0], c.b[1] - p.b[1], c.b[2] - p.b[2]));
     if (mv > 1.5) return; const nt = Math.max(1, Math.ceil(mv / (DX * .5))), wd = Math.hypot(c.a[0] - c.b[0], c.a[2] - c.b[2]), nw = Math.ceil(wd / (DX * .5));
@@ -159,14 +161,18 @@ export class Sim {
     const remaining = new Map();
     for (let t = 1; t <= nt; t++) for (let w = 0; w <= nw; w++) {
       const s = t / nt, q = w / nw; const L = n => { const a = p.a[n] + (c.a[n] - p.a[n]) * s, b = p.b[n] + (c.b[n] - p.b[n]) * s; return a + (b - a) * q; };
-      const x = L(0), y = L(1), z = L(2), i = Math.floor((x + HALF) / DX), j = Math.floor((z + HALF) / DX); if (i < 4 || j < 4 || i > N - 5 || j > N - 5) continue;
+      // Five teeth bite deeper than the cutting bar between them.
+      const recess=teeth ? .047*Math.min(1,Math.abs((q-.5)*5-Math.round((q-.5)*5))*3) : 0;
+      const x = L(0), y = L(1)+recess, z = L(2), i = Math.floor((x + HALF) / DX), j = Math.floor((z + HALF) / DX); if (i < 4 || j < 4 || i > N - 5 || j > N - 5) continue;
       const k = j * N + i; let cut = H[k] - y; if (cut <= 0) continue; const resistance = this.str[k]*(1+.65*comp[k])*(1-.2*this.wet[k]);
       const budget = remaining.get(k) ?? (mv*(S[k]>.06 ? 3.4 : 1.9/resistance));
       cut = Math.min(cut,budget);
       if (cut<=0) continue;
       remaining.set(k,budget-cut);
       const l = Math.min(S[k], cut), f = cut - l; S[k] -= l; B[k] -= f; H[k] -= cut; dist[k] = 1; comp[k] = 0; this.wake(k);
-      const v = cut * A; firm += f * A; const take = collect ? Math.min(v, room - got) : 0; got += take; const rest = v - take;
+      const v = cut * A; firm += f * A; const take = collect ? Math.min(v, room - got) : 0; got += take;
+      out.moist=(out.moist||0)+take*Math.min(1,this.wet[k]+W[k]*5);
+      const rest = v - take;
       if (rest > 0) { shoved += rest; const r = .35 + .45 * Math.random();
         if (!this.deposit(x + push[0]*r,z + push[1]*r,rest)) this.deposit(x,z,rest); }
       if (W[k] > .02) this.F[k] = Math.min(1,this.F[k]+.04);

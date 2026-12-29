@@ -100,7 +100,7 @@ function load(id) { trails.reset(); foliageTimer = 0; mission = id; const m = MI
 function onSim({ data: d }) {
   if (d.reset !== undefined) { if (d.reset !== resetId) return; ready = true; } else if (!ready) { back = d.buf; return; }
   busy = false; if (buf) back = buf; buf = d.buf; metrics = d.metrics; simMs += ((d.ms || 0) - simMs) * .1; U.T0.value.image.data = buf.T0; U.T1.value.image.data = buf.T1; U.T2.value.image.data = buf.T2; U.T0.value.needsUpdate = U.T1.value.needsUpdate = U.T2.value.needsUpdate = true; M.T0 = buf.T0;
-  if (d.dug) { if (d.dug.got > 0) M.moisture = (M.load*M.moisture+d.dug.got*M.film.y)/(M.load+d.dug.got); M.load += d.dug.got; M.wat = Math.max(0, M.wat + d.water); M.digRate = Math.min(4, (M.digRate || 0) + (d.dug.got + d.dug.shoved) * 4); if (d.dug.firm > .02 && Math.random() < .4) sound.hit(Math.min(.5, d.dug.firm * 6), 60 + Math.random() * 40); }
+  if (d.dug) { if (d.dug.got > 0) M.moisture = (M.load*M.moisture+Math.max(d.dug.moist||0,d.dug.got*M.film.y))/(M.load+d.dug.got); M.load += d.dug.got; M.wat = Math.max(0, M.wat + d.water); M.digRate = Math.min(4, (M.digRate || 0) + (d.dug.got + d.dug.shoved) * 4); if (d.dug.firm > .02 && Math.random() < .4) sound.hit(Math.min(.5, d.dug.firm * 6), 60 + Math.random() * 40); }
   if (d.reset !== undefined) { M.reset(MISSIONS[mission].start); T.reset(MISSIONS[mission].truck || TRUCK0); D.reset(Object.keys(store.get('done',{})).length>0,mission==='pad');
     $('#bDozer').textContent=D.unlocked?'Dozer':'Dozer 🔒';
     placeProps(1); resetDone && resetDone(); }
