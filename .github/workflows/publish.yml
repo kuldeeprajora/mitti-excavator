@@ -1,0 +1,50 @@
+name: Publish tested builds
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Build offline apps run number from the Actions URL
+        type: string
+        required: true
+      tag:
+        description: New release tag
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Verify build origin and packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > build.json
+          jq -e '.conclusion=="success" and .path==".github/workflows/packages.yml" and .head_branch=="main" and .event=="workflow_dispatch"' build.json
+          gh run download "$RUN_ID" -D packages
+          cp "$(find packages -name Mitti-Android.apk)" .
+          cp "$(find packages -name Mitti-Windows.exe)" .
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Mitti-Android.apk
+          unzip -tq Mitti-Android.apk
+          for item in assets/index.html assets/js/worker.js assets/assets/{bulldozer,excavator,dump-truck}.glb; do
+            unzip -Z1 Mitti-Android.apk "$item"
+          done
+          file Mitti-Windows.exe | grep -E 'PE32'
+          7z t Mitti-Windows.exe
+          sha256sum Mitti-Android.apk Mitti-Windows.exe > SHA256SUMS.txt
+      - name: Create GitHub prerelease
+        shell: bash
+        run: |
+          gh release create "$TAG" Mitti-Android.apk Mitti-Windows.exe SHA256SUMS.txt \
+            --target "$(jq -r .head_sha build.json)" --prerelease \
+            --title "MITTI $TAG · Earthmoving update" \
+            --notes "Explore the quarry and stockyard, operate three machines, and adjust graphics from Settings. Finish one mission to unlock the bulldozer. Press B or tap Dozer. These are test builds. Android uses a per-build test signature and Windows x64 is unsigned. Progress is local to each installation. [Play in your browser](https://kuldeeprajora.github.io/mitti-excavator/)."
