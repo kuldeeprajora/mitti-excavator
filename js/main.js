@@ -5,8 +5,16 @@ import { Trails } from './trails.js';
 import { plantFerns } from './ferns.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ORG } from './terrain.js';
+import { BOUND, STEP, PLACES } from './land.js';
+import { FAR, loadFar, keepEdits } from './far.js';
+import { Sky } from './sky.js';
+import { Places } from './places.js';
+import { Traffic } from './traffic.js';
+import { Car } from './car.js';
+import { Open, PRICE, rs } from './open.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { N, HALF, LAKE, GAP, POND, PAD, HAUL, DRAIN, STOCK, LANE, DX, baseHeight, fbm } from './terrain.js';
+import { N, HALF, LAKE, GAP, POND, PAD, HAUL, DRAIN, STOCK, LANE, DX, baseHeight } from './terrain.js';
 import { U, buildWorld, loadTextures, dataTextures } from './world.js';
 import { Pipeline } from './render.js';
 import { Machine, dressMaterials, LIM } from './machine.js';
@@ -18,7 +26,7 @@ const $ = s => document.querySelector(s), cl = (x, a, b) => Math.max(a, Math.min
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('mitti.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('mitti.' + k, JSON.stringify(v)); } catch { } } };
 const phone = matchMedia('(pointer:coarse)').matches, requested = new URLSearchParams(location.search).get('q') || store.get('q', phone ? 'low' : navigator.hardwareConcurrency <= 4 ? 'medium' : 'high');
 const level=['high','medium','low'].includes(requested)?requested:'medium';
-const presets = { high: { ferns: 30, grass: 38000, clods: 20000, trees: 900, msaa: 4, ao: true, shadow: 4096, ssr: 1, debris: 1500, points: 2400, spray: 90, max: 1.25 }, medium: { ferns: 24, grass: 24000, clods: 14000, trees: 650, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 900, points: 1500, spray: 55, max: 1 }, low: { ferns: 18, grass: 9000, clods: 6000, trees: 380, msaa: 2, ao: false, shadow: 1024, ssr: 0, debris: 500, points: 700, spray: 25, max: 1 } };
+const presets = { high: { ferns: 30, grass: 38000, clods: 20000, trees: 11000, treesNear: 4200, treeRange: 430, rain: 1700, reach: 1, detail: 2, cars: 14, msaa: 4, ao: true, shadow: 4096, ssr: 1, debris: 1500, points: 2400, spray: 90, max: 1.25 }, medium: { ferns: 24, grass: 24000, clods: 14000, trees: 8000, treesNear: 2600, treeRange: 330, rain: 1100, reach: .8, detail: 1, cars: 10, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 900, points: 1500, spray: 55, max: 1 }, low: { ferns: 18, grass: 9000, clods: 6000, trees: 5000, treesNear: 1300, treeRange: 230, rain: 500, reach: .55, detail: 0, cars: 7, msaa: 2, ao: false, shadow: 1024, ssr: 0, debris: 500, points: 700, spray: 25, max: 1 } };
 const Q={...presets[level]};
 const preferences=store.get('video.'+level,{});
 Q.shadow=preferences.shadow||Q.shadow;
@@ -39,34 +47,35 @@ const MISSIONS = {
   quarry:{name:'Quarry cut',brief:'Collect 0.65 m³ in a single bucket in the northwest pit.',tip:'Lower the teeth into the mound, then curl and pull toward the cab.',start:{x:-43,z:-35,yaw:0},opts:{gapOpen:false},hold:.4,unit:()=>M.load.toFixed(2)+' m³',prog:()=>Math.min(1,M.load/.65),done:()=>M.load>=.65,tab:'SCOOP',target:-1},
   stock:{name:'Stockyard lift',requires:2,vehicle:3,brief:'Use the wheel loader to move 6 m³ from the mounds to the staked area south of them.',tip:'Lower with ↓ and drive into the mound. Curl with ←, lift with ↑, carry it over and dump with →. Right stick on touch.',start:{x:16,z:23,yaw:0},opts:{gapOpen:false},hold:1,unit:()=>Math.max(0,loader.delivered).toFixed(1)+' / 6 m³',prog:()=>cl(loader.delivered/6,0,1),done:()=>loader.delivered>=6,tab:'LIFT',target:1.5},
   pave:{name:'North road',requires:3,vehicle:4,brief:'Compact 80% of the staked lane on the north haul road. Each strip needs about three passes.',tip:'The lane is two drums wide. Go up one side, reverse back, then do the other. Green ground is done.',start:{x:-19,z:-39,yaw:0},opts:{gapOpen:false},hold:.5,unit:()=>Math.round(compacted*100)+' / 80%',prog:()=>Math.min(1,compacted/.8),done:()=>compacted>=.8,tab:'COMPACT',target:1.3},
-  free: { name: 'Free dig', brief: 'Follow the perimeter road to the northwest quarry or the southeast stockyard. Dig anywhere.', tip: 'Press R to reset the site.', start: { x: -3.7, z: 0, yaw: 0 }, opts: {}, tab: 'FREE DIG', target: 0 },
+  free: { name: 'Open world', brief: 'Dig, drive and build anywhere. Contracts pay for new machines.', tip: 'Press N or tap the map to choose a job.', start: { x: -3.7, z: 0, yaw: 0 }, opts: {}, tab: 'DEPTH', target: 0 },
 };
 
 let renderer; try { renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: false, powerPreference: 'high-performance' }); } catch (e) { fail('This browser could not start WebGL 2. Try the latest Chrome, Edge or Safari.'); throw e; }
 renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
 if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) fail('This device cannot render the HDR lighting this game needs.');
-const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .06, 900); scene.add(cam); scene.fog = new THREE.FogExp2(0xffffff, .0026); scene.fog.color.copy(U.fogCol.value);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .08, 1400); scene.add(cam); scene.fog = new THREE.FogExp2(0xffffff, .0026); scene.fog.color.copy(U.fogCol.value);
 const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.value); sun.castShadow = true; sun.shadow.mapSize.setScalar(Q.shadow); Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 130 }); sun.shadow.bias = -.00024; sun.shadow.normalBias = .024; sun.shadow.radius = 2.2; scene.add(sun, sun.target);
 const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store.get('mute', false);
 function fail(t) { $('#load p').textContent = t; $('#load').classList.add('err'); }
 
-let loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
+let car, places, traffic, open, sky, shifting = 0, loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
 let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], moved = 0;
 const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32, fd: 8.5, idle: 0 }, sm = { yaw: -.1, pitch: -.2, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), init: false };
 
 async function boot() {
   let n = 0; const total = 18, tick = () => { $('#bar i').style.width = `${Math.min(100, ++n / total * 100)}%`; };
   dataTextures();
-  plantFerns(scene, Math.floor(Q.trees*.78), Q.ferns).then(f => { refreshFerns = f; foliageTimer = 0; }).catch(console.warn);
+  plantFerns(scene, [700, 500, 300][['high', 'medium', 'low'].indexOf(level)], Q.ferns).then(f => { refreshFerns = f; foliageTimer = 0; }).catch(console.warn);
   // Build the site in the worker while the files download.
   worker = new Worker('js/worker.js', { type: 'module' }); worker.onerror = e => fail('The physics engine could not start: ' + (e.message || 'worker error'));
+  const ground = new Worker('js/gen.js', { type: 'module' }), link = new MessageChannel(); ground.postMessage({ port: link.port1 }, [link.port1]); worker.postMessage({ type: 'port', port: link.port2 }, [link.port2]);
   worker.postMessage({ type: 'reset', id: -1, opts: {} });
   // Machines that are still locked arrive in the background.
   const early = wins() ? FLEET : FLEET.slice(0, 2);
-  const [fleet, tx, gltf, hdr] = await Promise.all([loadFleet(renderer, early),loadTextures(tick), new GLTFLoader().loadAsync('assets/models.glb').then(g => (tick(), g)), new HDRLoader().setDataType(THREE.FloatType).loadAsync('assets/sky.hdr').then(h => (tick(), h))]);
+  const [fleet, tx, gltf, hdr] = await Promise.all([loadFleet(renderer, early),loadTextures(tick), new GLTFLoader().loadAsync('assets/models.glb').then(g => (tick(), g)), new HDRLoader().setDataType(THREE.FloatType).loadAsync('assets/sky.hdr').then(h => (tick(), h)), loadFar().then(tick)]);
   tick();
-  setupSky(hdr); W = buildWorld(scene, tx, Q); const mats = dressMaterials(gltf.scene, tx), parts = {}; for (const o of [...gltf.scene.children]) { parts[o.name] = o; o.position.set(0, 0, 0); }
-  buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); D = new Dozer(scene,fleet[2]||placeholder(),M); loader=new YardMachine(scene,fleet[3]||placeholder(),M); roller=new YardMachine(scene,fleet[4]||placeholder(),M,true); fleetView = installFleet(fleet,M,T,parts); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => Math.max(T.obst(x,y,z),D.obst(x,y,z),loader.obst(x,y,z),roller.obst(x,y,z)); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
+  sky = new Sky(renderer, scene, sun, hdr, Q); W = buildWorld(scene, tx, Q); const mats = dressMaterials(gltf.scene, tx), parts = {}; for (const o of [...gltf.scene.children]) { parts[o.name] = o; o.position.set(0, 0, 0); }
+  buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); D = new Dozer(scene,fleet[2]||placeholder(),M); loader=new YardMachine(scene,fleet[3]||placeholder(),M); roller=new YardMachine(scene,fleet[4]||placeholder(),M,true); car=new Car(scene,M,renderer,Q.detail); fleetView = installFleet(fleet,M,T,parts); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => Math.max(T.obst(x,y,z),D.obst(x,y,z),loader.obst(x,y,z),roller.obst(x,y,z)); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
   const kd=[-1.7,0,1.65,2.35];
   bm.push((...args)=>D.unlocked && clash(M,km,D,kd,3.08)(...args));
   bt.push((...args)=>D.unlocked && clash(T,kt,D,kd,2.93)(...args));
@@ -88,19 +97,35 @@ async function boot() {
       (...a)=>D.unlocked && clash(v,ky,D,kd,3.15)(...a),(...a)=>other.unlocked && clash(v,ky,other,ky,3.1)(...a)];
     v.bump=(...args)=>tests.some(f=>f(...args));
   }
+  const fleetAll=[M,T,D,loader,roller,car], spans=[km,kt,kd,ky,ky,[-1.7,0,1.7]], wide=[1.55,1.4,1.75,1.4,1.3,1.02], heavy=[1,0,1,1,1,0];
+  M.unlocked=T.unlocked=true;
+  fleetAll.forEach((v,i)=>{
+    const old=i<5?v.bump:null, others=fleetAll.map((o,j)=>i!==j&&(i===5||j===5)?clash(v,spans[i],o,spans[j],wide[i]+wide[j]):null);
+    v.bump=(nx,nz,ox,oz)=>{
+      if(old?.(nx,nz,ox,oz))return true;
+      if(others.some((f,j)=>f&&mission==='free'&&fleetAll[j].unlocked!==false&&f(nx,nz,ox,oz)))return true;
+      if(mission!=='free')return false;
+      const c=Math.cos(v.yaw),s=Math.sin(v.yaw);
+      for(const d of spans[i]){
+        const ax=nx+c*d,az=nz-s*d,bx=ox+c*d,bz=oz-s*d;
+        if(places){const g=places.gap(ax,az,v.y+.4);if(g<wide[i]&&g<places.gap(bx,bz,v.y+.4))return true;}
+        let hit=false;W.trees.near(ax,az,t=>{if(hit||t.fall)return;const r=wide[i]+.22*t.s,g=Math.hypot(t.x-ax,t.z-az);if(g>r||g>=Math.hypot(t.x-bx,t.z-bz))return;if(heavy[i]&&t.s>.35){t.fall=.02;t.dir=Math.atan2(t.z-bz,t.x-bx);falling.push(t);sound.hit(.5,50);}else if(t.s>.35)hit=true;});
+        if(hit)return true;
+        for(const q of traffic?.cars||[]){if(Math.abs(q.x-ax)+Math.abs(q.z-az)>24)continue;const e=Math.cos(q.yaw),f=-Math.sin(q.yaw),l=q.len/2-.9,g=(x,z)=>{const k=cl((x-q.x)*e+(z-q.z)*f,-l,l);return Math.hypot(x-q.x-e*k,z-q.z-f*k)-1.15;},n=g(ax,az);if(n<wide[i]&&n<g(bx,bz))return true;}
+      }
+      return false;
+    };
+  });
+  const reachOf=M.obst;M.obst=(x,y,z)=>Math.max(reachOf(x,y,z),mission==='free'?Math.max(places?places.obst(x,y,z):-9,car.obst(x,y,z)):-9);
+  open = new Open({ scene, store, worker, M, T, sky, sound, toast, trees: W.trees, get places() { return places; }, mission: () => mission, fleet: () => fleetAll, cars: () => traffic?.cars || [], current, put, arrived, home() { fleetAll.forEach((v, i) => put(v, ...HOME[i])); arrived(); }, freeze(v) { paused = v; } });
   input = new Input($('#c'), onInput); document.body.classList.toggle('touch', input.touch); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   worker.onmessage = onSim;
-  applyVideo(); addEventListener('resize', resize); await load('free'); tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame);
+  applyVideo(); addEventListener('resize', resize); await load('free'); booted = true; tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame);
+  places = new Places(scene, renderer, Q.reach, Q.detail, W.trees); traffic = new Traffic(scene, renderer, Q.cars, Q.detail);
   if (early.length < FLEET.length) loadFleet(renderer, FLEET.slice(2)).then(late => [D, loader, roller].forEach((v, i) => v.attach(late[i]))).catch(console.warn);
-  window.__game = { get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
+  window.__game = { car, open, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
 }
 let fixed = false; const stats = { fps: 0 };
-function setupSky(t) { // turn the panorama so the sun sits behind the cab, tame the sun disc, give the ground side a soil tint
-  const { width: w, height: h, data: d } = t.image; let b = 0, bi = 0; for (let i = 0; i < w * h; i++) { const l = d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]; if (l > b) { b = l; bi = i; } } const u = (bi % w + .5) / w, el = (.5 - ((bi / w | 0) + .5) / h) * Math.PI, want = Math.atan2(.62, -.55), off = u - (want / (2 * Math.PI) + .5), sh = Math.round(off * w), o = new Float32Array(d.length);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = (y * w + ((x + sh) % w + w) % w) * 4, k = (y * w + x) * 4, g = cl((y / h - .5) * 14, 0, 1); for (let c = 0; c < 3; c++) o[k + c] = Math.min(9, d[s + c]) * (1 - g) + [.20, .155, .105][c] * g; o[k + 3] = 1; }
-  const e = new THREE.DataTexture(o, w, h, THREE.RGBAFormat, THREE.FloatType); e.mapping = THREE.EquirectangularReflectionMapping; e.colorSpace = THREE.LinearSRGBColorSpace; e.flipY = true; e.minFilter = e.magFilter = THREE.LinearFilter; e.needsUpdate = true; const p = new THREE.PMREMGenerator(renderer); scene.environment = p.fromEquirectangular(e).texture; scene.environmentIntensity = .85; p.dispose(); e.dispose(); t.dispose();
-  U.skyOff.value = off; U.sunDir.value.set(Math.cos(want) * Math.cos(el), Math.sin(el), Math.sin(want) * Math.cos(el)).normalize();
-}
 function buildProps(P) {
   const add = (n, x, z, ry = 0, f = {}) => { const o = P[n].clone(); o.position.set(x, baseHeight(x, z, false), z); o.rotation.y = ry; scene.add(o); props.push({ o, x, z, ...f }); return o; };
   for(const [x,z,r] of [[30,38,.45],[31,39.6,.4],[-32,-28,-.4]]) add('pipe',x,z,r,{up:.62});
@@ -118,28 +143,37 @@ function buildProps(P) {
 const eu = new THREE.Vector3(0, 1, 0), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
 function placeProps(dt) { for (const p of props) { if (typeof p.fixed === 'number') { p.o.position.y = p.fixed; continue; } const g = M.h(p.x, p.z) - .02 + (p.up || 0), k = dt > .2 ? 1 : Math.min(1, dt * 6); p.vy = (p.vy || 0); if (p.o.position.y > g + .02) { p.vy += 9.8 * dt; p.o.position.y = Math.max(g, p.o.position.y - p.vy * dt); } else { p.vy = 0; p.o.position.y += (g - p.o.position.y) * k; } const e = .5, n = new THREE.Vector3(M.h(p.x - e, p.z) - M.h(p.x + e, p.z), 2 * e, M.h(p.x, p.z - e) - M.h(p.x, p.z + e)).normalize(); qa.setFromUnitVectors(eu, n); qb.setFromAxisAngle(eu, p.o.rotation0 ??= p.o.rotation.y); p.o.quaternion.slerp(qa.multiply(qb), k); if (p.up !== -.05) for (const V of [M,T,...[D,loader,roller].filter(v=>v.unlocked)]) { const dx = p.x - V.x, dz = p.z - V.z, c = Math.cos(V.yaw), s = Math.sin(V.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c; if (Math.abs(lx) < (V === T ? 3.9 : 2.5) && Math.abs(lz) < 1.75) { const a = 1.8 - Math.abs(lz), g = Math.sign(lz) || 1; p.x += s * g * a * .3; p.z += c * g * a * .3; p.o.position.x = p.x; p.o.position.z = p.z; } } } }
 
-let resetDone = null;
-function load(id) { trails.reset(); foliageTimer = 0; mission = id; const m = MISSIONS[id]; lake = LAKE.level; $('#lake').value = lake; $('#lakeV').textContent = lake.toFixed(1) + ' m'; won = false; holdT = played = 0; deps = []; M.reset(m.start); T.reset(m.truck || TRUCK0); if (active) use(0, true); fx.clear(); sm.init = false; U.grade.value = id === 'pad' ? 1 : id === 'pave' ? 2 : id === 'stock' ? 3 : 0; ready = false; busy = true; resetId++; Object.assign(look, { yaw: 0, pitch: 0 }); worker.postMessage({ type: 'reset', id: resetId, opts: m.opts }); return new Promise(r => resetDone = r); }
+let resetDone = null, booted = false;
+async function load(id) { const saved = id === 'free' && open && booted ? await open.edits() : null; if (open) open.live = false; if (id !== 'free') { FAR.fresh(); sky.set(10); } T.zone = null; trails.reset(); foliageTimer = 0; mission = id; const m = MISSIONS[id]; lake = LAKE.level; $('#lake').value = lake; $('#lakeV').textContent = lake.toFixed(1) + ' m'; won = false; holdT = played = 0; deps = []; M.reset(m.start); T.reset(m.truck || TRUCK0); if (active) use(0, true); fx.clear(); sm.init = false; U.grade.value = id === 'pad' ? 1 : id === 'pave' ? 2 : id === 'stock' ? 3 : 0; ready = false; busy = true; resetId++; Object.assign(look, { yaw: 0, pitch: 0 }); worker.postMessage({ type: 'job', job: null }); worker.postMessage({ type: 'reset', id: resetId, opts: m.opts, save: saved }); return new Promise(r => resetDone = r); }
 function onSim({ data: d }) {
-  if (d.reset !== undefined) { if (d.reset !== resetId) { back = d.buf; return; } ready = true; } else if (!ready) { back = d.buf; return; }
+  if (d.dump) { open.dumped(d.dump); return; }
+  if (d.reset !== undefined) { if (d.reset !== resetId) { back = d.buf; return; } ready = true; shifting = 0; } else if (!ready) { back = d.buf; return; }
+  if (d.left) keepEdits(d.left);
+  if (d.org[0] !== ORG.x || d.org[1] !== ORG.z) { trails.shift(...d.org); [ORG.x, ORG.z] = d.org; U.org.value.set(...d.org); W.far.position.set(d.org[0], 0, d.org[1]); shifting = 0; foliageTimer = 0; }
   busy = false; if (buf) back = buf; buf = d.buf; metrics = d.metrics; simMs += ((d.ms || 0) - simMs) * .1; U.T0.value.image.data = buf.T0; U.T1.value.image.data = buf.T1; U.T2.value.image.data = buf.T2; U.T0.value.needsUpdate = U.T1.value.needsUpdate = U.T2.value.needsUpdate = true; M.T0 = buf.T0;
   if(d.loaded?.got){loader.moisture=(loader.moisture*loader.load+d.loaded.moist)/(loader.load+d.loaded.got);loader.load+=d.loaded.got;if(loader.inZone())loader.delivered-=d.loaded.got;}
-  if(mission==='pave'){
+  if(mission==='pave' && !ORG.x && !ORG.z){
     const cell=v=>Math.round((v+HALF)/DX);
     let count=0,all=0;
     for(let j=cell(LANE.z0);j<cell(LANE.z1);j++) for(let i=cell(LANE.x0);i<cell(LANE.x1);i++){all++;if(buf.T2[(j*N+i)*4+2]>=LANE.done*255)count++;}
     compacted=count/all;
   }
   if (d.dug) { if (d.dug.got > 0) M.moisture = (M.load*M.moisture+Math.max(d.dug.moist||0,d.dug.got*M.film.y))/(M.load+d.dug.got); M.load += d.dug.got; M.wat = Math.max(0, M.wat + d.water); M.digRate = Math.min(4, (M.digRate || 0) + (d.dug.got + d.dug.shoved) * 4); if (d.dug.firm > .02 && Math.random() < .4) sound.hit(Math.min(.5, d.dug.firm * 6), 60 + Math.random() * 40); }
-  if (d.reset !== undefined) { M.reset(MISSIONS[mission].start); T.reset(MISSIONS[mission].truck || TRUCK0); D.reset(Object.keys(store.get('done',{})).length>0,mission==='pad');
-    loader.reset(wins()>=2);roller.reset(wins()>=3);
+  if (d.reset !== undefined) { M.reset(MISSIONS[mission].start); T.reset(MISSIONS[mission].truck || TRUCK0); const own = i => mission === 'free' && open?.state.owned.includes(i); D.reset(wins()>0||own(2),mission==='pad');
+    loader.reset(wins()>=2||own(3));roller.reset(wins()>=3||own(4));car.reset({x:HOME[5][0],z:HOME[5][1],yaw:HOME[5][2]});car.root.visible=mission==='free';
     $('#bDozer').textContent=D.unlocked?'Dozer':'Dozer 🔒';
     placeProps(1); resetDone && resetDone(); }
 }
-function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), loader:loader.cuts, loaderRoom:Math.max(0,2-loader.load),drum:roller.marks, digs: M.digs.concat(D.cuts), deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake }; if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); if(D.moving>.02) m.track=(m.track||[]).concat(D.trackPts()); loader.cuts=[];roller.marks=[];D.cuts=[]; M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
+function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), loader:loader.cuts, loaderRoom:Math.max(0,2-loader.load),drum:roller.marks, digs: M.digs.concat(D.cuts), deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake, rain: sky.rain }; if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); if(D.moving>.02) m.track=(m.track||[]).concat(D.trackPts()); loader.cuts=[];roller.marks=[];D.cuts=[]; M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
+// Keeps the simulated ground around whatever is being driven, leading a little in the direction of travel.
+function follow(V) {
+  if (shifting && performance.now() - shifting < 9000) return; const v = (V.speed || 0) * 1.3, x = V.x + Math.cos(V.yaw) * v, z = V.z - Math.sin(V.yaw) * v; if (Math.max(Math.abs(x - ORG.x), Math.abs(z - ORG.z)) < 22) return;
+  const o = [Math.round(x / STEP) * STEP, Math.round(z / STEP) * STEP]; if (o[0] === ORG.x && o[1] === ORG.z) return; shifting = performance.now(); worker.postMessage({ type: 'move', org: o });
+}
 
-function start(id) { if(wins()<(MISSIONS[id].requires||0))return Promise.resolve(); return load(id).then(() => { mode = 'play'; if(MISSIONS[id].vehicle)use(MISSIONS[id].vehicle,true); paused = false; document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; $('#mName').textContent = MISSIONS[id].name; $('#brief').textContent = MISSIONS[id].brief; $('#tip').textContent = MISSIONS[id].tip; $('#prog').hidden = id === 'free'; $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
-function menu() { mode = 'menu'; document.body.classList.remove('play'); $('#menu').hidden = false; $('#win').hidden = $('#pause').hidden = $('#help').hidden = true; renderCards(); }
+function start(id) { if(wins()<(MISSIONS[id].requires||0))return Promise.resolve(); return load(id).then(() => { mode = 'play'; if(MISSIONS[id].vehicle)use(MISSIONS[id].vehicle,true); paused = false; if (id === 'free') { sky.hour = open.state.hour ?? 10; const a = open.resume(); use(a, true); arrived(); } document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; if (id !== 'free') { $('#mName').textContent = MISSIONS[id].name; $('#brief').textContent = MISSIONS[id].brief; $('#tip').textContent = MISSIONS[id].tip; $('#prog').hidden = false; } $('#stat').hidden = $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
+function arrived() { sm.init = false; treeAt = [1e6, 0]; foliageTimer = 0; shifting = 0; follow(current()); }
+function menu() { open.save(true); mode = 'menu'; paused = false; document.body.classList.remove('play'); $('#menu').hidden = false; $('#win').hidden = $('#pause').hidden = $('#help').hidden = true; renderCards(); }
 const objectives = {
   dam: 'Seal the breach with soil',
   haul: 'Deliver 8 m³ to the drop zone',
@@ -148,17 +182,19 @@ const objectives = {
   quarry:'Scoop 0.65 m³ from the pit',
   stock:'Move 6 m³ with the loader',
   pave:'Compact the north lane',
-  free: 'Explore the site without a timer'
+  free: 'Villages, roads, contracts and 1 km of land'
 };
 function renderCards() { const d = store.get('done', {}); $('#cards').innerHTML = Object.entries(MISSIONS).map(([k, m], i) => `<button class="card" ${wins()<m.requires?'disabled':''} data-m="${k}"><small>${k==='free'?'∞':'0'+(i+1)}</small><b>${m.name}</b><em>${d[k] ? '✓ '+fmt(d[k]) : '›'}</em><span>${wins()<m.requires?"Unlock after "+m.requires+" missions":objectives[k]}</span></button>`).join(''); }
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, CAMS = ['Cab view', 'Outside view', 'Bucket view'];
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1800); }
+const HOME = [[-3.7, 0, 0], [-11.6, 1.1, Math.PI], [-24, -4, 0], [16, 23, 0], [-19, -39, 0], [8, 45.5, 0]];
 const TRUCK0 = { x: -11.6, z: 1.1, yaw: Math.PI };
-function current(){return [M,T,D,loader,roller][active];}
+function current(){return [M,T,D,loader,roller,car][active];}
 function use(i,quiet){
-  if(i>=3 && ![loader,roller][i-3].unlocked){toast('Complete '+(i-1)+' missions to unlock');return;}
+  if(i===5 && mission!=='free'){toast('The pickup is for the open world');return;}
+  if((i===3||i===4) && ![loader,roller][i-3].unlocked){if(mission==='free')showFleet();else toast('Complete '+(i-1)+' missions to unlock');return;}
   document.body.classList.toggle('loader',i===3);
-  if(i===2 && !D.unlocked){toast('Complete one mission to unlock the bulldozer');return;}
+  if(i===2 && !D.unlocked){if(mission==='free'){showFleet();return;}toast('Complete one mission to unlock the bulldozer');return;}
   active=i;
   document.body.classList.toggle('truck',!!i);
   document.body.classList.toggle('dozer',i===2);
@@ -166,39 +202,53 @@ function use(i,quiet){
   if(input.drive) setDrive(false,true);
   sm.init=false; look.yaw=look.pitch=0;
   if(i>=2) {if(camMode===2)camMode=1;look.oy=2.64;look.op=.42;look.dist=10;}
-  $('#tip').textContent=i===2?'Lower the blade to skim the surface, then drive forward to push soil.':MISSIONS[mission].tip;
+  if(mission!=='free')$('#tip').textContent=i===2?'Lower the blade to skim the surface, then drive forward to push soil.':MISSIONS[mission].tip;
   $('#bSwitch').textContent=i?'Excavator':'Truck';
   $('#bDozer').textContent=i===2?'Truck':D.unlocked?'Dozer':'Dozer 🔒';
   $('#stickR .t.tr').textContent=i===3?'Lift':i===4?'':i===2?'Blade up':'Bed up';
   $('#stickR .b.tr').textContent=i===3?'Lower':i===4?'':i===2?'Blade down':'Bed down';
-  if(!quiet) toast(['Excavator','Dump truck','Bulldozer','Wheel loader','Road roller'][i]);
+  $('#btns').classList.toggle('open',mission==='free');
+  if(!quiet) toast(['Excavator','Dump truck','Bulldozer','Wheel loader','Road roller','Pickup'][i]);
 }
+function showFleet(){
+  document.querySelectorAll('#fleetMenu [data-vehicle]').forEach(b=>{const i=+b.dataset.vehicle,v=[M,T,D,loader,roller,car][i],need=i-1,free=mission==='free';b.hidden=i===5&&!free;b.classList.toggle('ghost',i!==active);b.querySelector('span').textContent=i===active?'Driving now':v.unlocked===false?(free?'Buy for '+rs(PRICE[i])+' or finish '+need+' mission'+(need>1?'s':''):'Finish '+need+' mission'+(need>1?'s':'')):'';});
+  $('#fleetMoney').textContent=mission==='free'?'You have '+rs(open.state.money):'';$('#fleetMenu').hidden=false;
+}
+function pickFleet(i){
+  const v=[M,T,D,loader,roller,car][i];
+  if(v.unlocked===false){if(mission!=='free'||!open.buy(i)){if(mission!=='free')use(i);return;}v.unlocked=true;open.travel({x:current().x,z:current().z,name:'Delivered'},[v]);}
+  $('#fleetMenu').hidden=true;if(i!==active)use(i);
+}
+// Puts the current machine back on level ground close by.
+function recover(){open.travel({x:current().x,z:current().z,name:'Back on level ground'},[current()]);}
+function put(v,x,z,yaw){Object.assign(v,{x,z,yaw,pitch:0,roll:0,vy:0,moving:0,stuck:false});if('speed' in v)v.speed=0;v.y=M.h(x,z);if(v.last)v.last=null;if(v.root)v.root.position.set(x,v.y,z);}
 function cycleCam(){
   camMode=(camMode+1)%3;
   sm.init=false;
   toast(active>=2 && camMode===2?'Tool view':CAMS[camMode]);
 }
 function setDrive(v, quiet) { input.drive = v; document.body.classList.toggle('drive', v); $('#bDrive').setAttribute('aria-pressed', v); if (!quiet) toast(v ? 'Driving: left stick moves the tracks' : 'Digging controls'); }
-function setPause(v) { if (mode !== 'play' || won===true) return; paused = v; $('#pause').hidden = !v; }
+function setPause(v) { if (mode !== 'play' || won===true) return; if (!$('#mapView').hidden) { open.close(); if (!v) return; } paused = v; const again = $('#bRetry'); delete again.dataset.sure; again.textContent = mission === 'free' ? 'Start the world again' : 'Restart mission'; if (v) open.save(true); $('#pause').hidden = !v; }
 function onInput(t, a, b) {
   if(!$('#settings').hidden){if(a==='Escape') closeSettings();return;}
   if(paused && a!=='Escape') return;
   if (t === 'look') { const k = .0042; look.idle = 0; if (mode !== 'play') return; if (camMode === 0) { look.yaw = cl(look.yaw - a * k, -2.6, 2.6); look.pitch = cl(look.pitch - b * k, -.9, .8); } else if (camMode === 1) { look.oy -= a * k; look.op = cl(look.op + b * k, -.05, 1.4); } else { look.fy -= a * k; look.fp = cl(look.fp + b * k, .02, 1.4); } }
   else if (t === 'zoom') { if (camMode === 1) look.dist = cl(look.dist + a * 1.5, 6, 32); else if (camMode === 2) look.fd = cl(look.fd + a * 1.5, 3, 24); else fovAdd = cl(fovAdd + a * 6, -28, 16); }
-  else if (t === 'key' && mode === 'play') { if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if(a==='Digit4')use(3); else if(a==='Digit5')use(4); else if(a==='KeyB') use(active===2?0:2); else if (a === 'KeyT') use(active?0:1); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') start(mission); else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
+  else if (t === 'key' && mode === 'play') { if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if(a==='Digit4')use(3); else if(a==='Digit5')use(4); else if(a==='Digit6')use(active===5?0:5); else if(a==='KeyN')open.open(); else if(a==='KeyB') use(active===2?0:2); else if (a === 'KeyT') use(active?0:1); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') { if (mission === 'free') recover(); else start(mission); } else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
 }
 // Android back button: close what is open, then pause, then the mission list. False leaves the app.
 window.__back = () => {
   if (!$('#settings').hidden) closeSettings();
   else if (!$('#fleetMenu').hidden) $('#fleetMenu').hidden = true;
   else if (!$('#help').hidden) $('#help').hidden = true;
+  else if (!$('#mapView').hidden) open.close();
   else if (mode !== 'play') return false;
   else if (paused || !$('#win').hidden) menu();
   else setPause(true);
   return true;
 };
 let fovAdd = 0; const toggleMute = () => { sound.mute(!sound.muted); store.set('mute', sound.muted); $('#bSound').setAttribute('aria-pressed', !sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); };
-document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle){$('#fleetMenu').hidden=true;use(+b.dataset.vehicle);} if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(wins()<2)use(active===2?1:2);else $('#fleetMenu').hidden=false; break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle)pickFleet(+b.dataset.vehicle); if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(mission!=='free'&&wins()<2)use(active===2?1:2);else showFleet(); break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': if (mission === 'free') { if (b.dataset.sure) open.wipe(); else { b.dataset.sure = 1; b.textContent = 'Tap again to erase the world'; } break; } case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
 $('#lake').oninput = e => { lake = +e.target.value; $('#lakeV').textContent = lake.toFixed(1) + ' m'; };
 function fields(q) {
   $('#shadows').value=q.shadow;
@@ -268,7 +318,7 @@ function camera(dt) {
       const heading = M.yaw + M.swing;
       yaw += heading;
       t = v1.set(M.x + 2.25*Math.cos(heading), M.y + 2.37, M.z - 2.25*Math.sin(heading)); } else if (camMode === 1) { yaw = look.oy + V.yaw + (active ? -.5 : M.swing * .6); p = look.op; d = look.dist * (ar < 1 ? 1.35 : 1); t = v1.set(V.x * .55 + tip[0] * .45, V.y * .55 + tip[1] * .45 + 1.1, V.z * .55 + tip[2] * .45); } else { yaw = look.fy; p = look.fp; d = look.fd * (ar < 1 ? 1.3 : 1); t = v1.set(tip[0], cl(tip[1], -2.5, 5), tip[2]); }
-    const k = sm.init ? 1 - Math.exp(-dt * 5) : 1; sm.tgt.lerp(t, k); v2.set(Math.cos(yaw) * Math.cos(p), Math.sin(p), -Math.sin(yaw) * Math.cos(p)).multiplyScalar(d).add(sm.tgt); sm.pos.lerp(v2, sm.init ? 1 - Math.exp(-dt * 9) : 1); sm.init = true; const inG = Math.max(Math.abs(sm.pos.x), Math.abs(sm.pos.z)) < HALF - .5, g = inG ? Math.max(M.h(sm.pos.x, sm.pos.z), M.h(sm.pos.x, sm.pos.z, 3) > .02 ? M.h(sm.pos.x, sm.pos.z, 1) : -99) : baseHeight(sm.pos.x, sm.pos.z); sm.pos.y = Math.max(sm.pos.y, g + .55); cam.position.copy(sm.pos); cam.lookAt(sm.tgt);
+    const k = sm.init ? 1 - Math.exp(-dt * 5) : 1; sm.tgt.lerp(t, k); v2.set(Math.cos(yaw) * Math.cos(p), Math.sin(p), -Math.sin(yaw) * Math.cos(p)).multiplyScalar(d).add(sm.tgt); sm.pos.lerp(v2, sm.init ? 1 - Math.exp(-dt * 9) : 1); sm.init = true; const g = Math.max(M.h(sm.pos.x, sm.pos.z), M.h(sm.pos.x, sm.pos.z, 3) > .02 ? M.h(sm.pos.x, sm.pos.z, 1) : -99); sm.pos.y = Math.max(sm.pos.y, g + .55); cam.position.copy(sm.pos); cam.lookAt(sm.tgt);
   }
   const lift = mode === 'menu' && ar < 1 && innerWidth <= 760 ? .435 : 0;
   const shift = mode === 'menu' && ar > 1 ? -Math.min(6.4, 10/ar) : 0;
@@ -279,7 +329,7 @@ function camera(dt) {
     cam.projectionMatrix.elements[9] = -lift;
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
-  cam.updateMatrixWorld(); for (const v of [D, loader, roller]) v.inside(inside && V === v); fleetView(inside && !active,inside && active===1);
+  cam.updateMatrixWorld(); for (const v of [D, loader, roller, car]) v.inside(inside && V === v); fleetView(inside && !active,inside && active===1);
 }
 
 /* ------------------------------------------------------- cab instruments */
@@ -296,44 +346,34 @@ function drawScreens() {
 }
 
 /* ---------------------------------------------------------------- loop */
-let mapTime=0;
-function drawMap(){
-  const ctx=$('#map').getContext('2d'), size=156, scale=size/(2*HALF);
-  const pt=x=>78+x*scale;
-  ctx.fillStyle='#181e1deb';ctx.fillRect(0,0,size,size);
-  ctx.lineWidth=6;ctx.strokeStyle='#927457';ctx.beginPath();ctx.roundRect(pt(-45),pt(-45),90*scale,90*scale,12*scale);ctx.stroke();
-  ctx.fillStyle='#3c829c';ctx.beginPath();ctx.ellipse(pt(2),pt(-20),32*scale,15*scale,0,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#fff';ctx.font='bold 10px system-ui';ctx.fillText('Quarry',11,30);ctx.fillText('Stockyard',86,131);ctx.fillText('N',74,12);
-  for(const vehicle of [M,T,...[D,loader,roller].filter(v=>v.unlocked)]){
-    ctx.save();ctx.translate(pt(vehicle.x),pt(vehicle.z));ctx.rotate(-vehicle.yaw);
-    ctx.fillStyle=(current())===vehicle?'#ff9e30':'#fff';
-    ctx.beginPath();ctx.moveTo(7,0);ctx.lineTo(-4,4);ctx.lineTo(-2,0);ctx.lineTo(-4,-4);ctx.fill();ctx.restore();
-  }
-}
+let falling = [];
 function tickGame(dt) {
   const on = mode === 'play' && !paused; if (!ready || !M.T0) return; const inp = on ? input.read() : { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; if (input.override) Object.assign(inp, input.override);
   if (!paused) { time += dt; U.time.value = time; const Z = { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; M.update(dt, active ? Z : inp, fx); T.update(dt, active===1 ? inp : Z, fx); D.update(dt,active===2 ? inp : Z);
-    loader.update(dt,active===3?inp:Z,fx);roller.update(dt,active===4?inp:Z,fx);
+    loader.update(dt,active===3?inp:Z,fx);roller.update(dt,active===4?inp:Z,fx);if(mission==='free'){car.update(dt,active===5?inp:Z);if(car.crash>3)sound.hit(Math.min(1,car.crash/12),70);}
     trails.update(M,T,D,loader);
-    if(loader.unlocked && $('#bDozer').textContent!=='Fleet')$('#bDozer').textContent='Fleet';
+    if (falling.length) { for (const t of falling) { t.fall = Math.min(1.52, t.fall + dt * (.15 + t.fall * 1.6)); if (t.fall >= 1.52) t.gone = (t.gone || 0) + dt; } falling = falling.filter(t => (t.gone || 0) < .5); W.trees.write(); }
+    places?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), Math.min(1, Math.max(0, (sky.dark - .3) * 2.2)), current()); if (mission === 'free') traffic?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), [M,T,D,loader,roller,car].filter(v => v.unlocked !== false), d => d < 60 && sound.horn(1 - d / 60)); if (on && mission === 'free') open.update(dt, metrics);
+    if((loader.unlocked||mission==='free') && $('#bDozer').textContent!=='Fleet')$('#bDozer').textContent='Fleet';
     foliageTimer -= dt;
     if (foliageTimer <= 0) { refreshFerns?.(M, cam.position); foliageTimer = .25; }
+    follow(current()); AIM[active].yaw = current().yaw + (active ? 0 : M.swing); sky.update(dt, mode === 'play' && mission === 'free', current(), AIM[active]); if (Math.hypot(cam.position.x - treeAt[0], cam.position.z - treeAt[1]) > 7 || W.trees.changed) { W.trees.changed = false; treeAt = [cam.position.x, cam.position.z]; W.trees.refresh(...treeAt); }
     fx.update(dt, (x, z, c) => M.h(x, z, c), buf.T0, buf.T1, cam, M.tip, Q); placeProps(dt); pump(dt); }
-  if (on && mission==='free' && (mapTime-=dt)<=0){drawMap();mapTime=.2;}
-  if (on) { played += dt; $('#load2').textContent = active===3 ? 'Loader '+loader.load.toFixed(2)+' / 2 m³' : active===4 ? 'Roller '+Math.abs(roller.speed*3.6).toFixed(1)+' km/h' : active===2 ? `Blade ${(D.lift*100).toFixed(0)} cm · ${Math.abs(D.speed*3.6).toFixed(1)} km/h` : active ? `Truck ${T.load.toFixed(1)} / ${TRUCK_CAP} m³` + (mission === 'haul' && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - HAUL.x, T.tip[2] - HAUL.z); return d < HAUL.r ? '. Tip here' : `. Rear is ${d.toFixed(0)} m from the marked area`; })() : '') : `Bucket ${M.load.toFixed(1)} m³, truck ${T.load.toFixed(1)} m³`; const M_ = current(); const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); }
+    if (on) { played += dt; $('#load2').textContent = active===5 ? 'Pickup' : active===3 ? 'Loader '+loader.load.toFixed(2)+' / 2 m³' : active===4 ? 'Roller '+Math.abs(roller.speed*3.6).toFixed(1)+' km/h' : active===2 ? `Blade ${(D.lift*100).toFixed(0)} cm · ${Math.abs(D.speed*3.6).toFixed(1)} km/h` : active ? `Truck ${T.load.toFixed(1)} / ${TRUCK_CAP} m³` + ((mission === 'haul' || T.zone) && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - (T.zone || HAUL).x, T.tip[2] - (T.zone || HAUL).z); return d < (T.zone || HAUL).r ? '. Tip here' : `. Rear is ${d.toFixed(0)} m from the marked area`; })() : '') : `Bucket ${M.load.toFixed(1)} m³, truck ${T.load.toFixed(1)} m³`; const M_ = current(); const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); }
       const unlockedNow=!D.unlocked;
       const prize=!loader.unlocked && wins()>=2?'Wheel loader':!roller.unlocked && wins()>=3?'Road roller':'';
       if(wins()>=2 && !loader.unlocked)loader.reset(true);
       if(wins()>=3 && !roller.unlocked)roller.reset(true);
       if(unlockedNow){D.reset(true);$('#bDozer').textContent='Dozer';}
-      $('#winT').textContent = MISSIONS[mission].name; $('#winS').textContent = `Finished in ${fmt(played)}. Best ${fmt(d[mission])}.${unlockedNow?" Bulldozer unlocked. Press B or tap Dozer.":prize?" "+prize+" unlocked in Fleet.":""}`; $('#win').hidden = false; } } else { $('#pval').textContent = ''; }
+      $('#winT').textContent = MISSIONS[mission].name; $('#winS').textContent = `Finished in ${fmt(played)}. Best ${fmt(d[mission])}.${unlockedNow?" Bulldozer unlocked. Press B or tap Dozer.":prize?" "+prize+" unlocked in Fleet.":""}`; $('#win').hidden = false; } }
     if (M_.stuck && (stuckT += dt) > .8) { toast(M_.depth > .9 ? 'Too deep to drive further' : 'The way is blocked. Turn, or level the ground first'); stuckT = -4; } else if (!M_.stuck) stuckT = Math.min(0, stuckT + dt); }
   const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, active ? { ...current(), digging: Math.max(D.digging,M.digging), spilling: Math.max(T.spilling, M.spilling) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play');
 }
+let treeAt = [1e6, 0]; const AIM = [{ yaw: 0, f: 1.2, up: 3.2 }, { yaw: 0, f: 3.9, up: 1.3 }, { yaw: 0, f: 2.2, up: 2 }, { yaw: 0, f: 2.6, up: 2.2 }, { yaw: 0, f: 2.6, up: 1.8 }, { yaw: 0, f: 2.6, up: 1 }];
 let stuckT = 0, last = 0, ft = 16, fc = 0;
 function frame(t) {
   requestAnimationFrame(frame); const raw = Math.min(250, t - last || 16); last = t; const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
-  U.eye.value.copy(cam.position); const FV = current(); if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, 0, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
+  U.eye.value.copy(cam.position); const FV = current(); if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, FV.y - 1, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
   renderer.info.reset(); pipe.render(scene, cam, sun); stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
   ft += (raw - ft) * .05; stats.fps = 1000 / ft; if (!fixed && ++fc > 90 && !document.hidden) { fc = 0; const lo = .5, hi = Math.min(devicePixelRatio, Q.max); if (ft > 23 && scale > lo) { scale = Math.max(lo, scale * .86); resize(); } else if (ft < 17.4 && scale < hi && (stats.up = (stats.up || 0) + 1) > 4) { stats.up = 0; scale = Math.min(hi, scale * 1.08); resize(); } }
 }

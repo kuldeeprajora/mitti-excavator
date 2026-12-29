@@ -1,9 +1,19 @@
 import { Sim } from './sim.js';
-import { N } from './terrain.js';
-let sim, acc = 0; const pool = [];
+import { N, ORG } from './terrain.js';
+import { FRESH, CELLS } from './chunk.js';
+let sim, acc = 0, gen, moving = null, left = [], tick = 0; const pool = [];
 const mk = () => ({ T0: new Float32Array(N * N * 4), T1: new Float32Array(N * N * 4), T2: new Uint8Array(N * N * 4) });
+function arrived({ data: g }) {
+  if (g.epoch !== sim.epoch || !moving) return;
+  const fresh = new Map(g.list.map(([I, J], n) => [I + ',' + J, { out: g.out, off: n * FRESH.length * CELLS }]));
+  left.push(...sim.move(g.org[0], g.org[1], fresh)); moving = null;
+}
 onmessage = ({ data: m }) => {
-  if (m.type === 'reset') { sim ? sim.reset(m.opts) : sim = new Sim(m.opts); acc = 0; if (!pool.length) pool.push(mk()); send({ reset: m.id }, true); return; }
+  if (m.type === 'port') { gen = m.port; gen.onmessage = arrived; return; }
+  if (m.type === 'move') { if (moving || !sim) return; moving = m.org; const list = sim.need(...m.org); if (!list.length || !gen) arrived({ data: { epoch: sim.epoch, org: m.org, list: [], out: null } }); else gen.postMessage({ org: m.org, epoch: sim.epoch, list }); return; }
+  if (m.type === 'dump') { postMessage({ dump: sim.dump(), id: m.id }); return; }
+  if (m.type === 'job') { sim.job = m.job; return; }
+  if (m.type === 'reset') { sim ? sim.reset(m.opts) : sim = new Sim(m.opts); acc = 0; moving = null; left = m.save ? sim.restore(m.save) : []; if (!pool.length) pool.push(mk()); send({ reset: m.id }, true); return; }
   if (m.buf) pool.push(m.buf);
   if (m.type !== 'step') return;
   const t0 = performance.now(), out = { got: 0, shoved: 0, firm: 0 }; let water = 0;
@@ -17,7 +27,7 @@ onmessage = ({ data: m }) => {
   if (m.scoop) water = sim.scoopWater(...m.scoop);
   if (m.track) sim.track(m.track);
   acc = Math.min(acc + m.dt, .05); const h = 1 / 60; while (acc >= h) { sim.step(h); acc -= h; }
-  sim.settleMisc(m.dt);
+  sim.settleMisc(m.dt, m.rain);
   send({ loaded, dug: out, water, ms: performance.now() - t0 }, false);
 };
-function send(o, force) { const b = pool.pop() || mk(); sim.pack(b.T0, b.T1, b.T2); o.buf = b; o.metrics = sim.metrics(); postMessage(o, [b.T0.buffer, b.T1.buffer, b.T2.buffer]); }
+function send(o, force) { const b = pool.pop() || mk(); sim.pack(b.T0, b.T1, b.T2); o.buf = b; o.org = [ORG.x, ORG.z]; if (left.length) { o.left = left; left = []; } o.metrics = sim.metrics(); postMessage(o, [b.T0.buffer, b.T1.buffer, b.T2.buffer]); }

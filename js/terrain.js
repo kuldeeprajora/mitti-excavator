@@ -1,14 +1,10 @@
 // Shared world definition: used by the worker (simulation) and the page (far terrain, props).
 export const N = 544, DX = 0.2, HALF = N * DX / 2;
-const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
-export function noise(x, y) {
-  const xi = Math.floor(x), yi = Math.floor(y); let fx = x - xi, fy = y - yi;
-  fx = fx * fx * fx * (fx * (fx * 6 - 15) + 10); fy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
-  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
-  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-}
-export function fbm(x, y, o = 4) { let s = 0, a = .5, n = 0; for (let i = 0; i < o; i++) { s += a * noise(x, y); n += a; a *= .5; const t = x * 1.6 - y * 1.2 + 7.3; y = x * 1.2 + y * 1.6 + 3.1; x = t; } return s / n; }
-export const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+import { noise, fbm, ss } from './noise.js';
+import { worldHeight, worldBare, QUARRY } from './land.js';
+export { noise, fbm, ss };
+// Centre of the simulated window. Each thread keeps its own copy and moves it when the window moves.
+export const ORG = { x: 0, z: 0 };
 const mix = (a, b, t) => a + (b - a) * t;
 export const LAKE = { level: -0.35, x: 2, z: -20 };
 export const GAP = { x: 5 };
@@ -26,6 +22,10 @@ export function roadDistance(x,z) {
   return Math.min(Math.abs(radius-12), Math.hypot(z,Math.max(0,32-Math.abs(x))));
 }
 export function baseHeight(x, z, gapOpen = true) {
+  const e = Math.max(Math.abs(x), Math.abs(z)); if (e <= 56) return siteHeight(x, z, gapOpen);
+  const h = worldHeight(x, z); return e >= 100 ? h : mix(siteHeight(x, z, gapOpen), h, Math.max(ss(56, 100, e), ss(7, 3.4, Math.abs(x)) * ss(0, 1, z) * ss(56, 62, e)));
+}
+function siteHeight(x, z, gapOpen = true) {
   const n1 = fbm(x * .06 + 11, z * .06 + 5, 4) - .5, n2 = fbm(x * .35, z * .35, 4) - .5;
   let h = .65 + n1 * .7 + n2 * .16;
   // hills outside of the work area
@@ -74,10 +74,10 @@ export function baseHeight(x, z, gapOpen = true) {
   }
   return h;
 }
-const PILES = [[33,32,4,2.7],[38,37,3.1,1.7],[-36,-35,2.8,1.4],[-6.6, 8.4, 3.7, 2.4], [-12.5, 7.6, 3.2, 1.9], [-4.6, 13, 2.6, 1.3], [17.5, 1.2, 2.4, 1.3], [-24, 26, 4.5, 2.5]];
+const PILES = [[33,32,4,2.7],[38,37,3.1,1.7],[-36,-35,2.8,1.4],[-6.6, 8.4, 3.7, 2.4], [-12.5, 7.6, 3.2, 1.9], [-4.6, 13, 2.6, 1.3], [17.5, 1.2, 2.4, 1.3], [-24, 26, 4.5, 2.5], [QUARRY.x-12, QUARRY.z-10, 5, 3], [QUARRY.x+10, QUARRY.z-14, 4.5, 2.6], [QUARRY.x-30, QUARRY.z+8, 4, 2.4], [276,62,5,2.9], [286,66,4,2.2]];
 export function looseHeight(x, z, mission) {
   let s = 0;
-  for (const [px, pz, r, hh] of PILES) { const d = Math.hypot(x - px, z - pz) + (noise(x * 1.1, z * 1.1) - .5) * .8; s = Math.max(s, hh * (1 - d / r)); }
+  for (const [px, pz, r, hh] of PILES) { if (Math.abs(x - px) > r + 1 || Math.abs(z - pz) > r + 1) continue; const d = Math.hypot(x - px, z - pz) + (noise(x * 1.1, z * 1.1) - .5) * .8; s = Math.max(s, hh * (1 - d / r)); }
   // rough mounds on the pad to be graded
   const px = ss(PAD.x0 - 1, PAD.x0 + 1.5, x) * ss(PAD.x1 + 1, PAD.x1 - 1.5, x) * ss(PAD.z0 - 1, PAD.z0 + 1.5, z) * ss(PAD.z1 + 1, PAD.z1 - 1.5, z);
   s = Math.max(s, px * Math.max(0, fbm(x * .33 + 5, z * .33, 3) - .49) * 2.1);
@@ -88,6 +88,10 @@ export function padCut(x, z) { // hollow part of the pad that needs filling
   return px * Math.max(0, .5 - fbm(x * .33 + 5, z * .33, 3)) * 3.2;
 }
 export function disturbed(x, z) { // 1 = bare earth, 0 = grass
+  const e = Math.max(Math.abs(x), Math.abs(z)); if (e <= 56) return siteBare(x, z);
+  const w = worldBare(x, z); return e >= 80 ? w : Math.max(w, siteBare(x, z) * ss(80, 60, e));
+}
+function siteBare(x, z) {
   const n = fbm(x * .22, z * .22, 4) - .5;
   let d = ss(6.5, 4.4, Math.abs(z) + n * 3) * ss(-35, -30, x + n * 5) * ss(37, 33, x + n * 5);
   d = Math.max(d, ss(-34, -30, x + n * 6) * ss(25, 21.5, x + n * 5) * ss(-6, -3, z) * ss(29, 23, z + n * 7));

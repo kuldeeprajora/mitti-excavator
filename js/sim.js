@@ -1,8 +1,11 @@
 // Coupled soil + shallow-water simulation on a height grid.
 // Water : shallow-water equations on a staggered grid (velocity on cell faces, volume conserving upwind fluxes).
 // Soil  : firm layer + loose layer, slope failure at the angle of repose, hydraulic erosion, transport and settling.
-import { N, DX, HALF, baseHeight, looseHeight, padCut, disturbed, noise, fbm, LAKE, GAP, POND, PAD, DRAIN } from './terrain.js';
+import { N, DX, HALF, ORG, baseHeight, looseHeight, padCut, disturbed, noise, fbm, LAKE, GAP, POND, PAD, DRAIN } from './terrain.js';
+import { makeChunk, FRESH, CELLS } from './chunk.js';
+import { lines, LAKE2, WL } from './land.js';
 const G = 9.81, A = DX * DX, T = 16, NT = N / T, EPS = 1e-3;
+const KEEP = ['B', 'S', 'W', 'dist', 'comp', 'str', 'wet', 'M'];
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 export class Sim {
   constructor(opts = {}) {
@@ -10,10 +13,11 @@ export class Sim {
     this.B = f(); this.S = f(); this.H = f(); this.W = f(); this.U = f(); this.V = f(); this.U2 = f(); this.V2 = f();
     this.M = f(); this.F = f(); this.F2 = f(); this.FX = f(); this.FZ = f(); this.dW = f(); this.dM = f(); this.K = f();
     this.wet = f(); this.dist = f(); this.comp = f(); this.str = f();
-    this.act = new Uint8Array(NT * NT); this.r0 = new Int16Array(N); this.r1 = new Int16Array(N);
+    this.act = new Uint8Array(NT * NT); this.tch = new Uint8Array(NT * NT); this.stand = new Uint8Array(N * N); this.spare = f(); this.store = new Map(); this.epoch = 0; this.r0 = new Int16Array(N); this.r1 = new Int16Array(N);
     this.reset(opts);
   }
   reset({ gapOpen = true, lake = LAKE.level, filled = false } = {}) {
+    ORG.x = ORG.z = 0; this.store.clear(); this.epoch++; this.tch.fill(1); this.stand.fill(0); this.job = null;
     const { B, S, H, W, dist, str } = this;
     for (const a of [this.U, this.V, this.M, this.F, this.comp, this.wet]) a.fill(0);
     this.lakeTarget = lake; this.tick = 0; this.flow = 0; this.drained = 0; this.added = 0;
@@ -38,9 +42,44 @@ export class Sim {
     this.lost = this.added = this.drained = 0;
     this.snaps[gapOpen] = Object.fromEntries([...LS.map(n => [n, this[n].slice()]), ['flow', this.flow]]);
   }
-  idx(x, z) { return clamp(Math.floor((z + HALF) / DX), 0, N - 1) * N + clamp(Math.floor((x + HALF) / DX), 0, N - 1); }
-  wake(k) { this.act[((k / N | 0) >> 4) * NT + ((k % N) >> 4)] = 50; }
+  idx(x, z) { return clamp(Math.floor((z - ORG.z + HALF) / DX), 0, N - 1) * N + clamp(Math.floor((x - ORG.x + HALF) / DX), 0, N - 1); }
+  wake(k) { const q = ((k / N | 0) >> 4) * NT + ((k % N) >> 4); this.act[q] = 50; this.tch[q] = 2; }
+  near(x, z, m = 2) { return Math.abs(x - ORG.x) < HALF - m && Math.abs(z - ORG.z) < HALF - m; }
   ranges() { const { W, r0, r1 } = this; for (let j = 0; j < N; j++) { let a = N, b = -1, o = j * N; for (let i = 0; i < N; i++) if (W[o + i] > 0) { a = i; break; } if (a < N) for (let i = N - 1; i >= a; i--) if (W[o + i] > 0) { b = i; break; } r0[j] = a; r1[j] = b; } }
+
+  /* ------------------------------------------------------- moving window */
+  // Tiles have fixed world numbers. The window always covers NT x NT of them.
+  first() { return [Math.round((ORG.x - HALF) / (T * DX)), Math.round((ORG.z - HALF) / (T * DX))]; }
+  // Tiles a new window position needs that nobody has made yet.
+  need(ox, oz) {
+    const [a, b] = this.first(), c = Math.round((ox - HALF) / (T * DX)), d = Math.round((oz - HALF) / (T * DX)), L = [];
+    for (let j = d; j < d + NT; j++) for (let i = c; i < c + NT; i++) if ((i < a || j < b || i >= a + NT || j >= b + NT) && !this.store.has(i + ',' + j)) L.push([i, j]);
+    return L;
+  }
+  saveTile(t) { const i0 = t % NT * T, j0 = (t / NT | 0) * T, o = new Float32Array(CELLS * KEEP.length); for (let l = 0; l < KEEP.length; l++) { const A = this[KEEP[l]]; for (let j = 0; j < T; j++) o.set(A.subarray((j0 + j) * N + i0, (j0 + j) * N + i0 + T), (l * T + j) * T); } return o; }
+  // Player edits, plus the ring of tiles their slopes may have slid into.
+  edited(t) { const i = t % NT, j = t / NT | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b; if (x >= 0 && y >= 0 && x < NT && y < NT && this.tch[y * NT + x] === 2) return true; } return false; }
+  // Moves the window. fresh: Map of tile key to generated layers. Returns the edited ground left behind.
+  move(ox, oz, fresh) {
+    const [a, b] = this.first(), si = Math.round((ox - ORG.x) / DX), sj = Math.round((oz - ORG.z) / DX), ti = si / T, tj = sj / T, left = [];
+    for (let t = 0; t < NT * NT; t++) { const i = t % NT - ti, j = (t / NT | 0) - tj; if (i >= 0 && j >= 0 && i < NT && j < NT) continue; const e = this.edited(t); if (!e && !this.tch[t]) continue; const d = this.saveTile(t), I = a + t % NT, J = b + (t / NT | 0); this.store.set(I + ',' + J, { d, e: e ? 2 : 1 }); if (e) left.push([I, J, d.slice(0, CELLS * 2), d.slice(CELLS * 3, CELLS * 4)]); }
+    for (const n of ['B', 'S', 'H', 'W', 'U', 'V', 'M', 'F', 'wet', 'dist', 'comp', 'str']) { const A = this[n], D = this.spare; D.fill(0); const i0 = Math.max(0, -si), i1 = Math.min(N, N - si); if (i1 > i0) for (let j = Math.max(0, -sj); j < Math.min(N, N - sj); j++) D.set(A.subarray((j + sj) * N + i0 + si, (j + sj) * N + i1 + si), j * N + i0); this[n] = D; this.spare = A; }
+    const oa = this.act.slice(), ot = this.tch.slice(); ORG.x = ox; ORG.z = oz; const [c, d] = this.first();
+    for (let t = 0; t < NT * NT; t++) {
+      const i = t % NT, j = t / NT | 0, p = i + ti, q = j + tj; if (p >= 0 && q >= 0 && p < NT && q < NT) { this.act[t] = oa[q * NT + p]; this.tch[t] = ot[q * NT + p]; continue; }
+      const key = (c + i) + ',' + (d + j), s = this.store.get(key), names = s ? KEEP : FRESH; let src = s?.d, off = 0; if (!s) { const g = fresh.get(key); if (g) { src = g.out; off = g.off; } else { src = new Float32Array(CELLS * FRESH.length); makeChunk(c + i, d + j, src, 0); } }
+      for (let l = 0; l < names.length; l++) { const A = this[names[l]]; for (let y = 0; y < T; y++) { const o = off + (l * T + y) * T; A.set(src.subarray(o, o + T), (j * T + y) * N + i * T); } }
+      for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const k = (j * T + y) * N + i * T + x; this.H[k] = this.B[k] + this.S[k]; if (!s && this.W[k] > 0) this.wet[k] = 1; }
+      if (s) this.store.delete(key); this.tch[t] = s ? s.e : 0; this.act[t] = s ? 3 : 14;
+    }
+    this.markStanding(); this.ranges(); return left;
+  }
+  // Cells of the river and the big lake keep their level, however much is drawn from them.
+  markStanding() { const st = this.stand; st.fill(0); for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) { if (this.W[k] <= .3) continue; const x = ORG.x - HALF + (i + .5) * DX, z = ORG.z - HALF + (j + .5) * DX; if ((x > 100 && lines(x, z).river < 10) || Math.hypot(x - LAKE2.x, z - LAKE2.z) < LAKE2.r - 24) st[k] = 1; } }
+  // Everything the player changed, for the save file.
+  dump() { const o = []; for (const [k, v] of this.store) if (v.e === 2) o.push([k, v.d]); const [a, b] = this.first(); for (let t = 0; t < NT * NT; t++) if (this.edited(t)) o.push([(a + t % NT) + ',' + (b + (t / NT | 0)), this.saveTile(t)]); return o; }
+  // Puts a save back. Only valid right after a reset. Returns the tiles that lie outside the window.
+  restore(list) { const [a, b] = this.first(), far = []; for (const [k, d] of list) { const [I, J] = k.split(',').map(Number), i = I - a, j = J - b; if (i >= 0 && j >= 0 && i < NT && j < NT) { KEEP.forEach((n, l) => { for (let y = 0; y < T; y++) this[n].set(d.subarray((l * T + y) * T, (l * T + y) * T + T), (j * T + y) * N + i * T); }); for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const q = (j * T + y) * N + i * T + x; this.H[q] = this.B[q] + this.S[q]; } this.tch[j * NT + i] = 2; } else { this.store.set(k, { d, e: 2 }); far.push([I, J, d.slice(0, CELLS * 2), d.slice(CELLS * 3, CELLS * 4)]); } } this.ranges(); return far; }
 
   /* ---------------------------------------------------------------- water */
   water(dt) {
@@ -95,7 +134,7 @@ export class Sim {
       if (m < cap) {
         let e = 0; if (S[k] > 0) { if (sp > .8) { e = Math.min(S[k], .0036 * (sp - .8) * dt, cap - m); S[k] -= e; } }
         else if (sp > 1.1) { e = Math.min(.0007 * (sp - 1.1) * dt / this.str[k], cap - m); B[k] -= e; }
-        if (e > 0) { H[k] -= e; m += e; if (e > 2e-5) this.act[(j >> 4) * NT + (i >> 4)] = 40; }
+        if (e > 0) { H[k] -= e; m += e; if (e > 2e-5) { const q = (j >> 4) * NT + (i >> 4); this.act[q] = 40; if (!this.tch[q]) this.tch[q] = 1; } }
       } else { const s = (m - cap) * Math.min(1, dt * .12 / Math.max(.15, w)); m -= s; S[k] += s; H[k] += s; }
       M[k] = m;
       const ex = H[k + 1] + W[k + 1] - H[k - 1] - W[k - 1], ez = H[k + N] + W[k + N] - H[k - N] - W[k - N];
@@ -108,9 +147,10 @@ export class Sim {
   sources(dt) {
     const { W, H, M } = this;
     // spring feeding the reservoir keeps it near its target level
-    const k = this.idx(LAKE.x - 14, LAKE.z - 4), eta = H[k] + W[k], q = clamp((this.lakeTarget - eta) * 30, 0, 3.2) * dt;
-    if (q > 0) { const r = 8, a = q / (r * 2 + 1) ** 2 / A; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) W[k + j * N + i] += a; this.added += q; }
+    if (this.near(LAKE.x - 14, LAKE.z - 4)) { const k = this.idx(LAKE.x - 14, LAKE.z - 4), eta = H[k] + W[k], q = clamp((this.lakeTarget - eta) * 30, 0, 3.2) * dt;
+    if (q > 0) { const r = 8, a = q / (r * 2 + 1) ** 2 / A; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) W[k + j * N + i] += a; this.added += q; } }
     // culvert drain
+    if (!this.near(DRAIN.x, DRAIN.z)) return;
     const c = this.idx(DRAIN.x, DRAIN.z), sink = -3.15;
     for (let j = -4; j <= 4; j++) for (let i = -5; i <= 5; i++) { const n = c + j * N + i, w = W[n]; if (w <= 0) continue; const o = Math.min(w, Math.max(0, H[n] + w - sink) * dt * 2.2); this.drained += o * A; M[n] -= M[n] * o / w; W[n] = w - o; }
   }
@@ -141,7 +181,7 @@ export class Sim {
     return mv;
   }
   deposit(x, z, vol) {
-    const fx = (x + HALF) / DX - .5, fz = (z + HALF) / DX - .5, i = Math.round(fx), j = Math.round(fz);
+    const fx = (x - ORG.x + HALF) / DX - .5, fz = (z - ORG.z + HALF) / DX - .5, i = Math.round(fx), j = Math.round(fz);
     if (i < 3 || j < 3 || i > N - 4 || j > N - 4) return 0; const h = vol / A / 16;
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
       const k = (j + b) * N + i + a; let q = h * (a ? 1 : 2) * (b ? 1 : 2);
@@ -150,7 +190,7 @@ export class Sim {
     }
     this.wake(j * N + i); return vol;
   }
-  addWater(x, z, vol) { const k = this.idx(x, z), i = k % N, j = k / N | 0; if (i < 3 || j < 3 || i > N - 4 || j > N - 4) return; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { this.W[k + b * N + a] += vol / 9 / A; this.F[k + b * N + a] = Math.min(1, this.F[k + b * N + a] + .1); } }
+  addWater(x, z, vol) { if (!this.near(x, z)) return; const k = this.idx(x, z), i = k % N, j = k / N | 0; if (i < 3 || j < 3 || i > N - 4 || j > N - 4) return; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { this.W[k + b * N + a] += vol / 9 / A; this.F[k + b * N + a] = Math.min(1, this.F[k + b * N + a] + .1); } }
   // sweep the cutting edge p->c (each {a:[x,y,z], b:[x,y,z]}). Soil above the edge is cut.
   dig(p, c, room, collect, push, out, teeth=false) {
     const { B, S, H, W, dist, comp } = this; let got = 0, shoved = 0, firm = 0;
@@ -163,7 +203,7 @@ export class Sim {
       const s = t / nt, q = w / nw; const L = n => { const a = p.a[n] + (c.a[n] - p.a[n]) * s, b = p.b[n] + (c.b[n] - p.b[n]) * s; return a + (b - a) * q; };
       // Five teeth bite deeper than the cutting bar between them.
       const recess=teeth ? .047*Math.min(1,Math.abs((q-.5)*5-Math.round((q-.5)*5))*3) : 0;
-      const x = L(0), y = L(1)+recess, z = L(2), i = Math.floor((x + HALF) / DX), j = Math.floor((z + HALF) / DX); if (i < 4 || j < 4 || i > N - 5 || j > N - 5) continue;
+      const x = L(0), y = L(1)+recess, z = L(2), i = Math.floor((x - ORG.x + HALF) / DX), j = Math.floor((z - ORG.z + HALF) / DX); if (i < 4 || j < 4 || i > N - 5 || j > N - 5) continue;
       const k = j * N + i; let cut = H[k] - y; if (cut <= 0) continue; const resistance = this.str[k]*(1+.65*comp[k])*(1-.2*this.wet[k]);
       const budget = remaining.get(k) ?? (mv*(S[k]>.06 ? 3.4 : 1.9/resistance));
       cut = Math.min(cut,budget);
@@ -183,13 +223,13 @@ export class Sim {
   shove(pts, vx, vz) {
     const { S, H, W, U, V, F } = this, sp = Math.hypot(vx, vz), nx = sp > .05 ? vx / sp : 0, nz = sp > .05 ? vz / sp : 0;
     for (const [x, y, z] of pts) {
-      const i = Math.floor((x + HALF) / DX), j = Math.floor((z + HALF) / DX); if (i < 4 || j < 4 || i > N - 5 || j > N - 5) continue; const k = j * N + i;
+      const i = Math.floor((x - ORG.x + HALF) / DX), j = Math.floor((z - ORG.z + HALF) / DX); if (i < 4 || j < 4 || i > N - 5 || j > N - 5) continue; const k = j * N + i;
       const over = Math.min(S[k], H[k] - y, .06); if (over > .004) { S[k] -= over; H[k] -= over; this.dist[k] = 1; const a = Math.random() * 6.28, r = .25; this.deposit(x + nx * .4 + Math.cos(a) * r, z + nz * .4 + Math.sin(a) * r, over * A); this.wake(k); }
       if (W[k] > .02 && H[k] + W[k] > y) { U[k] += (vx - U[k]) * .25; V[k] += (vz - V[k]) * .25; if (sp > .8) F[k] = Math.min(1, F[k] + .02 * sp); }
     }
   }
-  scoopWater(x, z, vol) { const k = this.idx(x, z); let got = 0; for (let b = -2; b <= 2; b++) for (let a = -3; a <= 3; a++) { const n = k + b * N + a, t = Math.min(this.W[n] * .5, vol / 35 / A); this.W[n] -= t; got += t * A; } return got; }
-  track(pts) { const { S, B, H, comp, dist } = this; for (const [x, z, y] of pts) { const k = this.idx(x, z), s = Math.min(S[k], .012); S[k] -= s; B[k] += s * .55; H[k] -= s * .45; if (S[k] > .15 && H[k] > y - .05) this.deposit(x, z + (Math.random() < .5 ? -.5 : .5), s * .45 * A); else S[k] += s * .45, H[k] += s * .45; if (comp[k] < .7) comp[k] = Math.min(.7, comp[k] + .25); dist[k] = Math.min(1, dist[k] + .06); } }
+  scoopWater(x, z, vol) { if (!this.near(x, z)) return 0; const k = this.idx(x, z); let got = 0; for (let b = -2; b <= 2; b++) for (let a = -3; a <= 3; a++) { const n = k + b * N + a, t = Math.min(this.W[n] * .5, vol / 35 / A); this.W[n] -= t; got += t * A; } return got; }
+  track(pts) { const { S, B, H, comp, dist, tch } = this; for (const [x, z, y] of pts) { if (!this.near(x, z, 1)) continue; const k = this.idx(x, z), tq = ((k / N | 0) >> 4) * NT + ((k % N) >> 4); if (S[k] > .01 && tch[tq] < 2) tch[tq] = 2; const s = Math.min(S[k], .012); S[k] -= s; B[k] += s * .55; H[k] -= s * .45; if (S[k] > .15 && H[k] > y - .05) this.deposit(x, z + (Math.random() < .5 ? -.5 : .5), s * .45 * A); else S[k] += s * .45, H[k] += s * .45; if (comp[k] < .7) comp[k] = Math.min(.7, comp[k] + .25); dist[k] = Math.min(1, dist[k] + .06); } }
 
   // One contact line of a roller drum. About three passes reach full density.
   // It also evens the surface under the drum, moving soil without losing any.
@@ -202,24 +242,30 @@ export class Sim {
       const d = (mean - H[k]) * .12;
       if (d >= 0) B[k] += d; else { const s = Math.min(S[k], -d); S[k] -= s; B[k] += d + s; }
       H[k] += d;
-      const firm = S[k] * .3; S[k] -= firm; B[k] += firm;
+      this.tch[((k / N | 0) >> 4) * NT + ((k % N) >> 4)] = 2; const firm = S[k] * .3; S[k] -= firm; B[k] += firm;
       comp[k] = Math.min(1, comp[k] + .07); dist[k] = Math.min(1, dist[k] + .04);
     }
   }
 
   step(dt) { this.sources(dt); this.water(dt); if ((this.sc = (this.sc || 0) + 1) & 1) this.slump(); }
-  settleMisc(dt) { const { wet, W, F } = this, d = dt / 70; for (let k = this.mc = ((this.mc || 0) + 1) % 8; k < N * N; k += 8) { if (W[k] <= .003) { wet[k] = Math.max(0, wet[k] - d * 8); if (W[k] <= 0) F[k] = 0; else W[k] = Math.max(0, W[k] - dt * .002); } } }
+  settleMisc(dt, rain = 0) { const { wet, W, F, H, stand } = this, d = dt / 70; if (rain > .05) { const g = dt * rain * .35; for (let k = this.rc = ((this.rc || 0) + 1) % 8; k < N * N; k += 8) wet[k] = Math.min(1, wet[k] + g); } for (let k = this.mc = ((this.mc || 0) + 1) % 8; k < N * N; k += 8) { if (stand[k]) { W[k] = Math.max(.001, W[k] + (WL - H[k] - W[k]) * Math.min(1, dt * 4)); continue; } if (W[k] <= .003) { wet[k] = Math.max(0, wet[k] - d * 8); if (W[k] <= 0) F[k] = 0; else W[k] = Math.max(0, W[k] - dt * .002); } } }
 
   /* -------------------------------------------------------------- readout */
   metrics() {
-    const { V, H, W } = this; let q = 0; const j = Math.floor(HALF / DX);
+    const { V, H, W } = this; let q = 0; if (!this.near(GAP.x, 0, 12)) { this.flow *= .95; return { flow: this.flow, pond: 0, grade: 0, gradeErr: 0, lake: this.lakeTarget, pit: 0, job: this.measure() }; } const j = this.idx(0, 0) / N | 0;
     for (let i = this.idx(GAP.x - 9, 0) % N, e = this.idx(GAP.x + 9, 0) % N; i <= e; i++) { const k = j * N + i, v = V[k]; if (v > 0) { const hf = H[k - N] + W[k - N] - Math.max(H[k], H[k - N]); if (hf > 0) q += v * hf * DX; } }
     this.flow += (q - this.flow) * .08;
     let pv = 0, pt = 0, pn = 0, bad = 0;
     for (let z = POND.z - 7; z < POND.z + 7; z += DX) for (let x = POND.x - 7; x < POND.x + 7; x += DX) if (Math.hypot(x - POND.x, z - POND.z) < 6.6) pv += W[this.idx(x, z)] * A;
     for (let z = PAD.z0 + .5; z < PAD.z1 - .4; z += .4) for (let x = PAD.x0 + .5; x < PAD.x1 - .4; x += .4) { const d = H[this.idx(x, z)] - PAD.y; pn++; if (Math.abs(d) < .16) pt++; bad += Math.abs(d); }
     const lk = this.idx(LAKE.x, LAKE.z), pk = this.idx(8, 16);
-    return { flow: this.flow, pond: pv, grade: pt / pn, gradeErr: bad / pn, lake: H[lk] + W[lk], pit: H[pk] + W[pk] };
+    return { flow: this.flow, pond: pv, grade: pt / pn, gradeErr: bad / pn, lake: H[lk] + W[lk], pit: H[pk] + W[pk], job: this.measure() };
+  }
+  // Progress of the open-world contract: share of cells at (or below) the wanted height, or the water collected.
+  measure() {
+    const j = this.job; if (!j || !this.near(j.x0, j.z0, 0) || !this.near(j.x1, j.z1, 0)) return null; let n = 0, ok = 0, v = 0;
+    for (let z = j.z0 + .1; z < j.z1; z += DX) for (let x = j.x0 + .1; x < j.x1; x += DX) { const k = this.idx(x, z), d = this.H[k] - j.y; n++; v += this.W[k] * A; if (j.kind === 'dig' ? d < .14 : j.kind === 'pave' ? Math.abs(d) < .3 && this.comp[k] > .75 : Math.abs(d) < .17) ok++; }
+    return { id: j.id, v: j.kind === 'water' ? v : ok / n };
   }
   pack(T0, T1, T2) {
     const { H, S, W, U, V, F, M, wet, dist, comp } = this;

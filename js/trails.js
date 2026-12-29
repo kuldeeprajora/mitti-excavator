@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HALF } from './terrain.js';
+import { HALF, ORG } from './terrain.js';
 
 // Fine relief lives separately from the 20 cm soil grid. R stores tread depth,
 // G the elevation at contact, so cuts and fresh fill hide old impressions.
@@ -9,6 +9,7 @@ export class Trails {
     this.scale = size / (2 * HALF);
     this.data = new Uint8Array(size * size * 2);
     this.map = new THREE.DataTexture(this.data, size, size, THREE.RGFormat);
+    this.map.wrapS = this.map.wrapT = THREE.RepeatWrapping;
     this.map.magFilter = this.map.minFilter = THREE.LinearFilter;
     this.reset();
   }
@@ -19,27 +20,37 @@ export class Trails {
     this.pending = false;
     this.nextUpload = 0;
   }
+  // The map wraps around, so moving the window only has to clear the strips that come into view.
+  shift(ox, oz) {
+    const n = this.size, s = this.scale, wipe = (a, b, row) => { for (let q = Math.floor(a*s); q < b*s; q++) { const m = (q%n+n)%n; if (row) this.data.fill(0, m*n*2, (m+1)*n*2); else for (let j = 0; j < n; j++) this.data[(j*n+m)*2] = 0; } };
+    const dx = ox-ORG.x, dz = oz-ORG.z;
+    if (Math.abs(dx) >= 2*HALF || Math.abs(dz) >= 2*HALF) this.data.fill(0);
+    else { if (dx) wipe(dx > 0 ? ORG.x+HALF : ox-HALF, dx > 0 ? ox+HALF : ORG.x-HALF); if (dz) wipe(dz > 0 ? ORG.z+HALF : oz-HALF, dz > 0 ? oz+HALF : ORG.z-HALF, true); }
+    this.map.needsUpdate = true;
+  }
   stamp(x, z, yaw, tyre, ground) {
     const s = this.scale, n = this.size, c = Math.cos(yaw), d = Math.sin(yaw);
-    const u = (x + HALF) * s, v = (z + HALF) * s, r = Math.ceil(s * (tyre ? .23 : .37));
-    for (let j = Math.max(0, Math.floor(v)-r); j <= Math.min(n-1, v+r); j++) {
-      for (let i = Math.max(0, Math.floor(u)-r); i <= Math.min(n-1, u+r); i++) {
+    const u = x * s, v = z * s, r = Math.ceil(s * (tyre ? .23 : .37));
+    for (let j = Math.floor(v)-r; j <= v+r; j++) {
+      for (let i = Math.floor(u)-r; i <= u+r; i++) {
         const dx = (i+.5-u)/s, dz = (j+.5-v)/s;
         const a = Math.abs(dx*d + dz*c), b = dx*c - dz*d;
         if (a > (tyre ? .17 : .32) || Math.abs(b) > .105) continue;
         const groove = tyre ? Math.abs(b + .55*a - .05) < .043 : Math.abs(b) < .042;
-        const k = 2*(j*n+i);
+        const k = 2*(((j%n+n)%n)*n+(i%n+n)%n);
         this.data[k] = groove ? 245 : 86;
         this.data[k+1] = THREE.MathUtils.clamp(Math.round((ground.h(x+dx,z+dz)+6)*20),0,255);
       }
     }
   }
   follow(key, vehicle, forward, lateral, steer, ground) {
+    if (Math.abs(vehicle.x-ORG.x) > HALF-4 || Math.abs(vehicle.z-ORG.z) > HALF-4) { this.previous.delete(key); return false; }
     const {x,z,yaw} = vehicle, c = Math.cos(yaw), s = Math.sin(yaw);
     const X = x + forward*c + lateral*s, Z = z - forward*s + lateral*c;
     const prev = this.previous.get(key) || [X,Z];
     const length = Math.hypot(X-prev[0], Z-prev[1]);
     if (length < .207) { this.previous.set(key,prev); return false; }
+    if (length > 6) { this.previous.set(key,[X,Z]); return false; }
     const steps = Math.floor(length/.207);
     for (let i=1; i<=steps; i++) {
       const t = i*.207/length;

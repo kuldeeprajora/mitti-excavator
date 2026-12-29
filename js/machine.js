@@ -1,7 +1,9 @@
 // Excavator: hydraulics, kinematics, ground contact, bucket load.
 import * as THREE from 'three';
-import { N, DX, HALF } from './terrain.js';
-import { U, COMMON, patch, clodGeo } from './world.js';
+import { N, DX, HALF, ORG } from './terrain.js';
+import { BRIDGE, BOUND } from './land.js';
+import { FAR, farWater } from './far.js';
+import { U, COMMON, SKYF, patch, clodGeo } from './world.js';
 const { sin, cos, max, min, abs, hypot, atan2, PI } = Math, cl = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t;
 const FOOT = [.35, 1.7], LB = 5.7, LS = 2.9, BW = 1.4, VMAX = 1.3;
 export const LIM = { boom: [-.62, 1.08], stick: [-2.62, -.62], bucket: [-2.65, .62] };
@@ -62,7 +64,7 @@ export class Machine {
     this.stickG.add(parts.rocker, parts.plink); parts.rocker.position.set(2.45, .02, 0);
     this.cyls = {}; for (const [k, par, zs] of [['cylBoom', this.house, [-.365, .365]], ['cylStick', this.boomG, [0]], ['cylBucket', this.stickG, [0]]]) this.cyls[k] = zs.map(z => { const b = parts[k + 'B'].clone(), r = parts[k + 'R'].clone(); par.add(b, r); return { b, r, z }; });
     // glass
-    const gl = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: U, vertexShader: 'varying vec3 vW,vN;varying vec3 vO;void main(){vO=position;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*viewMatrix*w;}', fragmentShader: COMMON + 'uniform sampler2D tSky;uniform float skyOff;varying vec3 vW,vN,vO;void main(){vec3 V=normalize(cameraPosition-vW),n=normalize(vN);if(dot(n,V)<0.)n=-n;float F=.035+.9*pow(1.-dot(n,V),5.);vec3 d=reflect(-V,n);vec3 c=textureLod(tSky,vec2(atan(d.z,d.x)*.1591549+.5+skyOff,asin(d.y)*.3183099+.5),3.).rgb;float s=smoothstep(.45,1.,vn(vO.zy*5.)*.6+vn(vO.zy*21.)*.5)*.05+.012;gl_FragColor=vec4((c*F+vec3(.55,.48,.4)*s)/(F+s),clamp(F+s,0.,.8));}' });
+    const gl = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: U, vertexShader: 'varying vec3 vW,vN;varying vec3 vO;void main(){vO=position;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*viewMatrix*w;}', fragmentShader: COMMON + SKYF + 'varying vec3 vW,vN,vO;void main(){vec3 V=normalize(cameraPosition-vW),n=normalize(vN);if(dot(n,V)<0.)n=-n;float F=.035+.9*pow(1.-dot(n,V),5.);vec3 d=reflect(-V,n);vec3 c=skyc(d,3.);float s=smoothstep(.45,1.,vn(vO.zy*5.)*.6+vn(vO.zy*21.)*.5)*.05+.012;gl_FragColor=vec4((c*F+vec3(.55,.48,.4)*s)/(F+s),clamp(F+s,0.,.8));}' });
     parts.cabglass.traverse(o => { if (o.isMesh) { o.material = gl; o.layers.set(1); o.castShadow = false; o.renderOrder = 6; } }); this.house.add(parts.cabglass);
     // controls
     this.levers = [-1, 1].map(s => { const l = parts.lever.clone(); l.position.set(1.12, 1.26, -.9 + s * .115); this.house.add(l); return l; }); this.joys = [-1.18, -.62].map(z => { const j = parts.joy.clone(); j.position.set(.5, 1.845, z); this.house.add(j); return j; });
@@ -77,10 +79,14 @@ export class Machine {
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x4a4334, roughness: .08, metalness: 0, transparent: false })); this.bucketG.add(this.water);
     this.M = new THREE.Matrix4(); this.v = new THREE.Vector3(); this.reset({ x: 0, z: 0, yaw: 0 });
   }
-  reset({ x, z, yaw }) { Object.assign(this, { x, z, yaw, y: 1.2, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, swing: 0, boom: .62, stick: -1.75, bucket: -.9, w: { swing: 0, boom: 0, stick: 0, bucket: 0 }, tv: [0, 0], load: 0, wat: 0, rpm: 800, strain: 0, jack: 0, digs: [], edge: null, digging: 0, spilling: 0, hyd: 0, fuel: 1, stuck: 0, depth: 0, collided: false }); this.moisture = this.discharge = this.cutDepth = this.digRate = 0; this.film.set(0,0); this.warm = 0; }
+  reset({ x, z, yaw }) { Object.assign(this, { x, z, yaw, y: 1.2, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, swing: 0, boom: .62, stick: -1.75, bucket: -.9, w: { swing: 0, boom: 0, stick: 0, bucket: 0 }, tv: [0, 0], load: 0, wat: 0, rpm: 800, strain: 0, jack: 0, digs: [], edge: null, digging: 0, spilling: 0, hyd: 0, fuel: this.fuel ?? 1, stuck: 0, depth: 0, collided: false }); this.moisture = this.discharge = this.cutDepth = this.digRate = 0; this.film.set(0,0); this.warm = 0; }
   plane(boom = this.boom, stick = this.stick, bucket = this.bucket) { const a = boom, b = a + stick, c = b + bucket, p = [FOOT[0] + LB * cos(a), FOOT[1] + LB * sin(a)], q = [p[0] + LS * cos(b), p[1] + LS * sin(b)]; return { a, b, c, p, q, at: (x, y) => { const r = rot(c, x, y); return [q[0] + r[0], q[1] + r[1]]; } }; }
   houseMatrix(swing = this.swing) { this.root.position.set(this.x, this.y, this.z); this.root.rotation.set(this.roll, this.yaw, this.pitch, 'YZX'); this.root.updateMatrix(); return this.M.copy(this.root.matrix).multiply(new THREE.Matrix4().makeRotationY(swing)); }
-  h(x, z, ch = 0) { const T = this.T0; if (!T) return 0; const gx = cl((x + HALF) / DX - .5, 0, N - 1.01), gz = cl((z + HALF) / DX - .5, 0, N - 1.01), i = gx | 0, j = gz | 0, a = gx - i, b = gz - j, k = (j * N + i) * 4 + ch, s = N * 4; return (T[k] * (1 - a) + T[k + 4] * a) * (1 - b) + (T[k + s] * (1 - a) + T[k + s + 4] * a) * b; }
+  h(x, z, ch = 0) {
+    const T = this.T0; if (!T) return 0;
+    if (ch !== 2 && Math.abs(x - BRIDGE.x) < BRIDGE.half && Math.abs(z - BRIDGE.z) < BRIDGE.wide) { if (ch === 0) return BRIDGE.y; if (ch === 3) return 0; }
+    if (Math.abs(x - ORG.x) > HALF - .3 || Math.abs(z - ORG.z) > HALF - .3) { if (ch === 2) return 0; const g = FAR.h(x, z); if (!ch) return g; const w = farWater(x, z, g); return ch === 3 ? w : w > 0 ? g + w : g - .25; }
+    const gx = cl((x - ORG.x + HALF) / DX - .5, 0, N - 1.01), gz = cl((z - ORG.z + HALF) / DX - .5, 0, N - 1.01), i = gx | 0, j = gz | 0, a = gx - i, b = gz - j, k = (j * N + i) * 4 + ch, s = N * 4; return (T[k] * (1 - a) + T[k + 4] * a) * (1 - b) + (T[k + s] * (1 - a) + T[k + s + 4] * a) * b; }
   pen(boom, stick, bucket, swing) { const f = this.plane(boom, stick, bucket), M = this.houseMatrix(swing), v = this.v, ob = this.obst; let m = -9; const t = (p, z, s = 1) => { v.set(p[0], p[1], z).applyMatrix4(M); m = max(m, this.h(v.x, v.z) - s * this.h(v.x, v.z, 2) - v.y); if (ob) m = max(m, ob(v.x, v.y, v.z)); }; for (const s of SHELL) for (const z of [-.68, 0, .68]) t(f.at(...s), z); t(f.q, 0); t([f.p[0], f.p[1]], 0); return m; }
   capacity(ux, uy) { let m = 0; for (const t of [-.5, -.25, 0, .25, .5]) m = max(m, this.level(...rot(t, ux, uy))); return m; }
   level(ux, uy) { const lip = min(PROF[0][0] * ux + PROF[0][1] * uy, PROF[8][0] * ux + PROF[8][1] * uy), a = area(clip(PROF, ux, uy, lip).poly) * BW, up = max(0, -uy); return min(VMAX, a + .42 * up * up); }
@@ -94,7 +100,7 @@ export class Machine {
     Object.assign(this, cur); this.jack += (jack - this.jack) * min(1, dt * 3);
     // ---- tracks
     const wet = this.h(this.x, this.z, 3), drag = 1 / (1 + max(0, wet - .3)); this.depth = wet;
-    for (let i = 0; i < 2; i++) { const t = inp.track[i] * 1.25 * drag; this.tv[i] += cl(t - this.tv[i], -2.2 * dt, 2.2 * dt); }
+    for (let i = 0; i < 2; i++) { const t = inp.track[i] * 1.5 * drag * (this.fuel <= 0 ? .35 : 1); this.tv[i] += cl(t - this.tv[i], -2.2 * dt, 2.2 * dt); }
     // Shoes move at belt speed. Loose material and standing water reduce
     // travel independently on each side, producing a pull into softer soil.
     const travel = side => {
@@ -106,7 +112,7 @@ export class Machine {
     const leftSpeed = travel(-1), rightSpeed = travel(1);
     const F = (leftSpeed + rightSpeed) / 2, dy = (rightSpeed - leftSpeed) / 2.4 * .75, fxv = cos(this.yaw), fzv = -sin(this.yaw); let nx = this.x + fxv * F * dt, nz = this.z + fzv * F * dt; const s = Math.sign(F) || 1;
     const ahead = max(this.solid(nx + fxv * 2.1 * s - fzv * 1.1, nz + fzv * 2.1 * s + fxv * 1.1), this.solid(nx + fxv * 2.1 * s + fzv * 1.1, nz + fzv * 2.1 * s - fxv * 1.1)), edgeY = this.y + 2.1 * s * sin(this.pitch); this.stuck = 0;
-    if (abs(F) > .02 && (ahead > edgeY + .75 || max(abs(nx), abs(nz)) > HALF-4 || (this.pitch * s > .52) || this.h(nx + fxv * 2 * s, nz + fzv * 2 * s, 3) > 1.7 || (this.bump && this.bump(nx, nz, this.x, this.z)))) { nx = this.x; nz = this.z; this.stuck = 1; }
+    if (abs(F) > .02 && (ahead > edgeY + .75 || max(abs(nx), abs(nz)) > BOUND || (this.pitch * s > .52) || this.h(nx + fxv * 2 * s, nz + fzv * 2 * s, 3) > 1.7 || (this.bump && this.bump(nx, nz, this.x, this.z)))) { nx = this.x; nz = this.z; this.stuck = 1; }
     this.moving = hypot(nx - this.x, nz - this.z) / dt + abs(dy) * .8; this.x = nx; this.z = nz; this.yaw += dy * dt; pw += (abs(this.tv[0]) + abs(this.tv[1])) * .35;
     // ---- ground contact: fit a plane through the support under both tracks
     const H = [[], []]; for (let t = 0; t < 2; t++) for (let i = -3; i <= 3; i++) { const a = i * .6, b = t ? 1.2 : -1.2; H[t].push(this.solid(this.x + fxv * a + sin(this.yaw) * b, this.z + fzv * a + cos(this.yaw) * b)); }
@@ -148,7 +154,7 @@ export class Machine {
       fx.spill(W(f.at(...low),-.66),W(f.at(...low),.66),amount,velocity,.0017+.003*wetLoad,wetLoad);
     }
     if (this.load<=0) this.moisture=0;
-    this.strain += ((min(1, pw * .8 + this.digging * .5 + jack * .5)) - this.strain) * min(1, dt * 5); this.hyd += (min(1, pw) - this.hyd) * min(1, dt * 7); this.rpm += (1640 - this.strain * 190 + sin(this.warm * 9) * 4 - this.rpm) * min(1, dt * 2.5); this.fuel = max(.05, this.fuel - dt * (.00002 + this.strain * .00006));
+    this.strain += ((min(1, pw * .8 + this.digging * .5 + jack * .5)) - this.strain) * min(1, dt * 5); this.hyd += (min(1, pw) - this.hyd) * min(1, dt * 7); this.rpm += (1640 - this.strain * 190 + sin(this.warm * 9) * 4 - this.rpm) * min(1, dt * 2.5); 
     this.pose(dt, inp, f, ux, uy);
   }
   solid(x, z) { return this.h(x, z) - min(.12, this.h(x, z, 2) * .3); }

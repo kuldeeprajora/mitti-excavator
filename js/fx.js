@@ -1,6 +1,6 @@
 // Flying soil, spray and dust.
 import * as THREE from 'three';
-import { N, DX, HALF } from './terrain.js';
+import { N, DX, HALF, ORG } from './terrain.js';
 import { U, COMMON, clodGeo } from './world.js';
 const R = Math.random;
 export class FX {
@@ -86,7 +86,7 @@ export class FX {
       c[8] += c[10] * dt; P.set(c[0], c[1], c[2]); m.compose(P, qt.setFromEuler(e.set(c[8], c[9] + c[8] * .6, 0)), S.set(c[7]*c[13],c[7]/c[13],c[7])); this.mesh.setMatrixAt(k++, m); }
     this.c = this.c.filter(c => c[6] >= 0); this.mesh.count = k; if(k) this.mesh.instanceColor.needsUpdate=true; this.mesh.instanceMatrix.needsUpdate = true;
     // spray from fast, broken water
-    if (T1) for (let i = 0; i < q.spray; i++) { const a = R() * 6.28, r = Math.sqrt(R()) * 15, x = (R() < .6 ? 5 : focus[0]) + Math.cos(a) * r, z = (R() < .6 ? 3 : focus[2]) + Math.sin(a) * r, I = Math.floor((x + HALF) / DX), J = Math.floor((z + HALF) / DX); if (I < 1 || J < 1 || I > N - 2 || J > N - 2) continue; const o = (J * N + I) * 4, f = T1[o + 2], u = T1[o], v = T1[o + 1], s = Math.hypot(u, v); if (T0[o + 3] > .05 && f > .35 && s > 1.5 && R() < f * .6) { const b = Math.min(1, T1[o + 3] * 5); this.puff(x, T0[o + 1] + .04, z, u * .7 + (R() - .5), .5 + R() * s * .65, v * .7 + (R() - .5), .12 + R() * .22, .34, b * .6, .5 + R() * .4, 2); if (R() < .12) this.puff(x, T0[o + 1] + .2, z, u * .3, .4, v * .3, .9, .06, b * .3, 1.6, 1.5); } }
+    const site = Math.abs(focus[0]) < 70 && Math.abs(focus[2]) < 70; if (T1) for (let i = 0; i < q.spray; i++) { const a = R() * 6.28, r = Math.sqrt(R()) * 15, x = (site && R() < .6 ? 5 : focus[0]) + Math.cos(a) * r, z = (site && R() < .6 ? 3 : focus[2]) + Math.sin(a) * r, I = Math.floor((x - ORG.x + HALF) / DX), J = Math.floor((z - ORG.z + HALF) / DX); if (I < 1 || J < 1 || I > N - 2 || J > N - 2) continue; const o = (J * N + I) * 4, f = T1[o + 2], u = T1[o], v = T1[o + 1], s = Math.hypot(u, v); if (T0[o + 3] > .05 && f > .35 && s > 1.5 && R() < f * .6) { const b = Math.min(1, T1[o + 3] * 5); this.puff(x, T0[o + 1] + .04, z, u * .7 + (R() - .5), .5 + R() * s * .65, v * .7 + (R() - .5), .12 + R() * .22, .34, b * .6, .5 + R() * .4, 2); if (R() < .12) this.puff(x, T0[o + 1] + .2, z, u * .3, .4, v * .3, .9, .06, b * .3, 1.6, 1.5); } }
     let n = 0; for (const p of this.p) { p[9] += dt; const t = p[9] / p[10]; if (t >= 1) { if (p[13]) this.dep.push([p[0], p[2], p[13], 1]); continue; } const heavy = p[6] < .45; p[4] -= (heavy ? 9.8 : .1) * dt; if (!heavy) { p[3] *= 1 - dt * 1.5; p[5] *= 1 - dt * 1.5; p[4] *= 1 - dt * 1.2; } p[0] += p[3] * dt; p[1] += p[4] * dt; p[2] += p[5] * dt; if (heavy) { const g = Math.max(h(p[0], p[2]), h(p[0], p[2], 3) > .03 ? h(p[0], p[2], 1) : -99); if (p[1] < g) { if (p[13]) { this.dep.push([p[0], p[2], p[13], 1]); p[13] = 0; } p[9] = 1e9; continue; } }
       const i = n++; if (i >= this.pn) break; this.pp[i * 3] = p[0]; this.pp[i * 3 + 1] = p[1]; this.pp[i * 3 + 2] = p[2]; this.pk[i * 4] = p[6] * (1 + p[12] * t); this.pk[i * 4 + 1] = p[7] * (1 - t) * Math.min(1, t * 12 + .3); this.pk[i * 4 + 2] = p[8]; this.pk[i * 4 + 3] = p[11]; }
     this.p = this.p.filter(p => p[9] < p[10]); this.g.setDrawRange(0, n); this.g.attributes.position.needsUpdate = this.g.attributes.k.needsUpdate = true;

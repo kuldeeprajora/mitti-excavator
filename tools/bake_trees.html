@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Tree picture baker</title><script type="importmap">{"imports":{"three":"../vendor/three.module.min.js","three/addons/":"../vendor/addons/"}}</script>
+<script type="module">
+// Photographs the detailed tree models from 8 sides for the distant forest. Driven by tools/bake_trees.mjs.
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'; import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const R = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true }), L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(new KTX2Loader().setTranscoderPath('../vendor/addons/libs/basis/').detectSupport(R)); R.outputColorSpace = THREE.LinearSRGBColorSpace;
+const S = 4, CW = 256, CH = 512, rt = new THREE.WebGLRenderTarget(CW * S, CH * S, { type: THREE.UnsignedByteType }), enc = v => v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055;
+window.bake = async name => {
+  const g = (await L.loadAsync(`../assets/world/${name}-0.glb`)).scene, sc = new THREE.Scene(); sc.add(g); g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(g), rad = Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z) * 1.02, y0 = Math.max(-.3, b.min.y), y1 = b.max.y + .1, cam = new THREE.OrthographicCamera(-rad, rad, y1, y0, .1, 200), uv = { value: 0 }, mats = [];
+  g.traverse(o => { if (!o.isMesh) return; const m = o.material; o.material = new THREE.ShaderMaterial({ side: 2, vertexColors: m.vertexColors, uniforms: { map: { value: m.map }, col: { value: m.color }, has: { value: m.map ? 1 : 0 }, mode: uv, cut: { value: m.alphaTest || (m.transparent ? .4 : 0) } }, vertexShader: `varying vec2 u; varying vec3 n,c; void main(){ u=uv; n=normalMatrix*normal; c=vec3(1.);
+#ifdef USE_COLOR
+ c=color.rgb;
+#endif
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`, fragmentShader: 'uniform sampler2D map; uniform vec3 col; uniform float has,mode,cut; varying vec2 u; varying vec3 n,c; void main(){ vec4 t=has>.5?texture2D(map,u):vec4(1.); if(cut>0.&&t.a<cut)discard; vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.); gl_FragColor=mode<.5?vec4(sqrt(t.rgb*col*c),1.):vec4(N*.5+.5,1.); }' }); });
+  const row = [new Uint8Array(CW * 8 * CH * 4), new Uint8Array(CW * 8 * CH * 4)], px = new Uint8Array(CW * S * CH * S * 4);
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; cam.position.set(Math.sin(a) * 60, 0, Math.cos(a) * 60); cam.rotation.set(0, a, 0); for (const md of [0, 1]) { uv.value = md; R.setRenderTarget(rt); R.setClearColor(0, 0); R.clear(); R.render(sc, cam); R.readRenderTargetPixels(rt, 0, 0, CW * S, CH * S, px);
+    for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) { let r = 0, gg = 0, bb = 0, n = 0; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const q = ((y * S + j) * CW * S + x * S + i) * 4; if (px[q + 3] < 128) continue; n++; if (md) { r += px[q]; gg += px[q + 1]; bb += px[q + 2]; } else { r += (px[q] / 255) ** 2; gg += (px[q + 1] / 255) ** 2; bb += (px[q + 2] / 255) ** 2; } } const o = ((CH - 1 - y) * CW * 8 + k * CW + x) * 4; if (n) { const f = md ? v => v / n : v => enc(v / n) * 255; row[md][o] = f(r); row[md][o + 1] = f(gg); row[md][o + 2] = f(bb); } row[md][o + 3] = n / S / S * 255; } } }
+  // spread colour outwards so that mipmaps do not get dark edges
+  for (const d of row) for (let it = 0; it < 10; it++) { const s = d.slice(); for (let y = 1; y < CH - 1; y++) for (let x = 1; x < CW * 8 - 1; x++) { const o = (y * CW * 8 + x) * 4; if (s[o] + s[o + 1] + s[o + 2]) continue; let n = 0, r = 0, gg = 0, bb = 0; for (const q of [o - 4, o + 4, o - CW * 32, o + CW * 32]) if (s[q] + s[q + 1] + s[q + 2]) { n++; r += s[q]; gg += s[q + 1]; bb += s[q + 2]; } if (n) { d[o] = r / n; d[o + 1] = gg / n; d[o + 2] = bb / n; } } }
+  const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); }; return { rad, y0, y1, col: b64(row[0]), nor: b64(row[1]) };
+}; window.ready = 1;
+</script>

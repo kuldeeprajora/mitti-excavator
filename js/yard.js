@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { HALF, STOCK } from './terrain.js';
+import { STOCK } from './terrain.js';
+import { BOUND } from './land.js';
 import { piston, blocked } from './fleet.js';
 import {clodGeo} from './world.js';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -45,7 +46,7 @@ export class YardMachine {
   reset(unlocked){
     Object.assign(this,{unlocked,x:this.roller?-19:24,z:this.roller?-45:32,yaw:0,
       speed:0,steer:0,moving:0,pitch:0,roll:0,lift:0,tilt:0,load:0,cuts:[],marks:[],delivered:0,rolled:0,
-      moisture:0,hyd:0,spilling:0,digging:0,strain:0,phase:[0,0],rpm:800,stuck:false});
+      moisture:0,hyd:0,spilling:0,digging:0,strain:0,phase:[0,0],rpm:800,stuck:false,fuel:this.fuel??1});
     this.root.visible=unlocked;
     this.y=this.ground.h(this.x,this.z);
     this.tip=[this.x,this.y,this.z];
@@ -67,7 +68,7 @@ export class YardMachine {
     const target=input.f*(this.roller?2.4:4.6)/(1+this.load*.23);
     this.speed+=clamp(target-this.speed,-dt*3.6,dt*3.6);
     const step=this.speed*dt,[x,z]=this.point(step,0);
-    this.stuck=Math.max(abs(x),abs(z))>HALF-5||this.ground.h(x,z,3)>.85||
+    this.stuck=Math.max(abs(x),abs(z))>BOUND||this.ground.h(x,z,3)>.85||
       (abs(step)>1e-5 && blocked(this,x,z,Math.sign(step),this.limits))||this.bump(x,z,this.x,this.z);
     if(this.stuck)this.speed=0;
     else {this.x=x;this.z=z;this.yaw+=step*Math.tan(this.steer)/3.4;}

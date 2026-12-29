@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {HALF} from './terrain.js';
+import {BOUND} from './land.js';
 import {piston,blocked} from './fleet.js';
 const {sin,cos,abs,min,max}=Math;
 const clamp=(x,a,b)=>min(b,max(a,x));
@@ -31,7 +31,7 @@ export class Dozer {
   reset(unlocked, grading=false) {
     Object.assign(this,{x:grading?-24:-19,z:grading?9:18,yaw:grading?-Math.PI/2:0,
       lift:.38, speed:0, moving:0, phase:[0,0], strain:0, hyd:0, rpm:800, load:0,
-      digging:0, spilling:0, pitch:0, roll:0, cuts:[], stuck:0, depth:0, unlocked});
+      digging:0, spilling:0, pitch:0, roll:0, cuts:[], stuck:0, depth:0, unlocked, fuel:this.fuel??1});
     this.root.visible=unlocked;
     this.y=this.ground.h(this.x,this.z);
     this.tip=[this.x,this.y,this.z];
@@ -70,7 +70,7 @@ export class Dozer {
     this.speed+=clamp(target-this.speed,-dt*2.8,dt*2.8);
     const [nx,nz]=this.point(this.speed*dt,0);
     this.yaw-=input.t*.66*dt;
-    this.stuck=max(abs(nx),abs(nz))>HALF-4 || this.ground.h(nx,nz,3)>1.25 ||
+    this.stuck=max(abs(nx),abs(nz))>BOUND || this.ground.h(nx,nz,3)>1.25 ||
       (abs(this.speed*dt)>1e-5 && blocked(this,nx,nz,Math.sign(this.speed),this.limits)) ||
       this.bump(nx,nz,this.x,this.z,oldYaw);
     if(this.stuck){this.yaw=oldYaw;this.speed=0;}
