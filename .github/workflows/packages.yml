@@ -19,7 +19,7 @@ jobs:
       - if: runner.os == 'Linux'
         working-directory: packaging/android
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null
           bash build.sh
       - if: runner.os == 'Windows'
         uses: actions/setup-node@v4
