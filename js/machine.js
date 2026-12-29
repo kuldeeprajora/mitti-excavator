@@ -27,9 +27,37 @@ export function dressMaterials(root, tx) {
   return done;
 }
 
+// Keep the coating on the bucket only. Paint and steel are shared with the boom.
+function coatBucket(bucket) {
+  const film = { value: new THREE.Vector2() };
+  bucket.traverse(o => {
+    if (!o.isMesh || !DIRT[o.material.name]) return;
+    const base = o.material, mat = o.material = base.clone();
+    mat.customProgramCacheKey = () => 'bucket-' + base.name;
+    mat.onBeforeCompile = shader => {
+      base.onBeforeCompile(shader);
+      shader.uniforms.film = film;
+      shader.fragmentShader = 'uniform vec2 film;\n' + shader.fragmentShader.replace(
+        '#include <metalnessmap_fragment>', `
+        #include <metalnessmap_fragment>
+        vec2 uvMud = vec2(vO.x+.38*vO.y, vO.z+.17*vO.y);
+        float grain = vn(uvMud*7.)*.55 + vn(uvMud*28.)*.3 + vn(uvMud*104.)*.15;
+        float edge = smoothstep(.26,1.58,vO.x+grain*.53);
+        float mud = smoothstep(.55,.71,grain+film.x*.46*edge)*film.x*edge;
+        float damp = film.y*smoothstep(.0,.78,vO.x+grain*.4);
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.13,.073,.038)*(.55+grain),mud);
+        diffuseColor.rgb *= 1.-damp*.36;
+        metalnessFactor *= 1.-mud;
+        roughnessFactor = mix(mix(roughnessFactor,.93,mud),.19+.18*grain,damp);
+        `);
+    };
+  });
+  return film.value;
+}
+
 export class Machine {
   constructor(scene, parts, tx) {
-    this.parts = parts; const g = () => new THREE.Group(); this.root = g(); this.root.rotation.order = 'YZX'; scene.add(this.root); this.house = g(); this.root.add(parts.under, this.house);
+    this.film = coatBucket(parts.bucket); this.parts = parts; const g = () => new THREE.Group(); this.root = g(); this.root.rotation.order = 'YZX'; scene.add(this.root); this.house = g(); this.root.add(parts.under, this.house);
     this.house.add(parts.house, parts.cab, parts.interior, parts.boom); this.boomG = parts.boom; this.boomG.position.set(...FOOT, 0); this.stickG = parts.stick; this.boomG.add(this.stickG); this.stickG.position.set(LB, 0, 0); this.bucketG = parts.bucket; this.stickG.add(this.bucketG); this.bucketG.position.set(LS, 0, 0);
     this.stickG.add(parts.rocker, parts.plink); parts.rocker.position.set(2.45, .02, 0);
     this.cyls = {}; for (const [k, par, zs] of [['cylBoom', this.house, [-.365, .365]], ['cylStick', this.boomG, [0]], ['cylBucket', this.stickG, [0]]]) this.cyls[k] = zs.map(z => { const b = parts[k + 'B'].clone(), r = parts[k + 'R'].clone(); par.add(b, r); return { b, r, z }; });
@@ -49,7 +77,7 @@ export class Machine {
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x4a4334, roughness: .08, metalness: 0, transparent: false })); this.bucketG.add(this.water);
     this.M = new THREE.Matrix4(); this.v = new THREE.Vector3(); this.reset({ x: 0, z: 0, yaw: 0 });
   }
-  reset({ x, z, yaw }) { Object.assign(this, { x, z, yaw, y: 1.2, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, swing: 0, boom: .62, stick: -1.75, bucket: -.9, w: { swing: 0, boom: 0, stick: 0, bucket: 0 }, tv: [0, 0], load: 0, wat: 0, rpm: 800, strain: 0, jack: 0, digs: [], edge: null, digging: 0, spilling: 0, hyd: 0, fuel: 1, stuck: 0, depth: 0, collided: false }); this.warm = 0; }
+  reset({ x, z, yaw }) { Object.assign(this, { x, z, yaw, y: 1.2, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, swing: 0, boom: .62, stick: -1.75, bucket: -.9, w: { swing: 0, boom: 0, stick: 0, bucket: 0 }, tv: [0, 0], load: 0, wat: 0, rpm: 800, strain: 0, jack: 0, digs: [], edge: null, digging: 0, spilling: 0, hyd: 0, fuel: 1, stuck: 0, depth: 0, collided: false }); this.film.set(0,0); this.warm = 0; }
   plane(boom = this.boom, stick = this.stick, bucket = this.bucket) { const a = boom, b = a + stick, c = b + bucket, p = [FOOT[0] + LB * cos(a), FOOT[1] + LB * sin(a)], q = [p[0] + LS * cos(b), p[1] + LS * sin(b)]; return { a, b, c, p, q, at: (x, y) => { const r = rot(c, x, y); return [q[0] + r[0], q[1] + r[1]]; } }; }
   houseMatrix(swing = this.swing) { this.root.position.set(this.x, this.y, this.z); this.root.rotation.set(this.roll, this.yaw, this.pitch, 'YZX'); this.root.updateMatrix(); return this.M.copy(this.root.matrix).multiply(new THREE.Matrix4().makeRotationY(swing)); }
   h(x, z, ch = 0) { const T = this.T0; if (!T) return 0; const gx = cl((x + HALF) / DX - .5, 0, N - 1.01), gz = cl((z + HALF) / DX - .5, 0, N - 1.01), i = gx | 0, j = gz | 0, a = gx - i, b = gz - j, k = (j * N + i) * 4 + ch, s = N * 4; return (T[k] * (1 - a) + T[k + 4] * a) * (1 - b) + (T[k + s] * (1 - a) + T[k + s + 4] * a) * b; }
@@ -67,7 +95,16 @@ export class Machine {
     // ---- tracks
     const wet = this.h(this.x, this.z, 3), drag = 1 / (1 + max(0, wet - .3)); this.depth = wet;
     for (let i = 0; i < 2; i++) { const t = inp.track[i] * 1.25 * drag; this.tv[i] += cl(t - this.tv[i], -2.2 * dt, 2.2 * dt); }
-    const F = (this.tv[0] + this.tv[1]) / 2, dy = (this.tv[1] - this.tv[0]) / 2.4 * .75, fxv = cos(this.yaw), fzv = -sin(this.yaw); let nx = this.x + fxv * F * dt, nz = this.z + fzv * F * dt; const s = Math.sign(F) || 1;
+    // Shoes move at belt speed. Loose material and standing water reduce
+    // travel independently on each side, producing a pull into softer soil.
+    const travel = side => {
+      const x = this.x + sin(this.yaw)*side*1.2, z = this.z + cos(this.yaw)*side*1.2;
+      const loose = min(.65,this.h(x,z,2)), depth = min(.8,this.h(x,z,3));
+      const slip = min(.44,loose*(.38+.35*depth)+.12*depth);
+      return this.tv[side<0 ? 0 : 1]*(1-slip);
+    };
+    const leftSpeed = travel(-1), rightSpeed = travel(1);
+    const F = (leftSpeed + rightSpeed) / 2, dy = (rightSpeed - leftSpeed) / 2.4 * .75, fxv = cos(this.yaw), fzv = -sin(this.yaw); let nx = this.x + fxv * F * dt, nz = this.z + fzv * F * dt; const s = Math.sign(F) || 1;
     const ahead = max(this.solid(nx + fxv * 2.1 * s - fzv * 1.1, nz + fzv * 2.1 * s + fxv * 1.1), this.solid(nx + fxv * 2.1 * s + fzv * 1.1, nz + fzv * 2.1 * s - fxv * 1.1)), edgeY = this.y + 2.1 * s * sin(this.pitch); this.stuck = 0;
     if (abs(F) > .02 && (ahead > edgeY + .75 || max(abs(nx), abs(nz)) > 34.5 || (this.pitch * s > .52) || this.h(nx + fxv * 2 * s, nz + fzv * 2 * s, 3) > 1.7 || (this.bump && this.bump(nx, nz, this.x, this.z)))) { nx = this.x; nz = this.z; this.stuck = 1; }
     this.moving = hypot(nx - this.x, nz - this.z) / dt + abs(dy) * .8; this.x = nx; this.z = nz; this.yaw += dy * dt; pw += (abs(this.tv[0]) + abs(this.tv[1])) * .35;
@@ -88,6 +125,10 @@ export class Machine {
     this.edge = e; this.shell = []; for (const s of SHELL) for (const z of [-.65, -.33, 0, .33, .65]) this.shell.push(W(f.at(...s), z));
     // ---- load: spills when the bucket can no longer hold it at this angle
     const wh = this.h(this.mid[0], this.mid[2], 1), under = this.h(this.mid[0], this.mid[2], 3) > .15 && this.mid[1] < wh; this.scoop = under && this.load + this.wat < this.cap - .05 ? [this.mid[0], this.mid[2], min(.9 * dt, this.cap - this.load - this.wat)] : null;
+    const immersed = under || (this.h(this.tip[0],this.tip[2],3)>.03 &&
+      this.tip[1]<this.h(this.tip[0],this.tip[2],1));
+    this.film.x = cl(this.film.x + dt*(min(1,dep*6)*2.8 - (immersed ? 1.5 : .008)),0,1);
+    this.film.y = immersed ? 1 : this.film.y*Math.exp(-dt*.105);
     this.spilling *= .85; let ex = this.load + this.wat - max(this.cap, dep > .06 ? VMAX : 0); const low = PROF[0][0] * ux + PROF[0][1] * uy < 1.6 * ux ? [.2, -.08] : [1.62, -.02];
     if (this.wat > 0 && !under) { const q = min(this.wat, (max(0, this.load + this.wat - this.level(ux, uy)) * 5 + .035) * dt); this.wat -= q; ex -= q; fx.pour(W(f.at(...low), 0), M, q, v, W(f.at(...low), .7)); }
     if (ex > .002 && this.load > 0) { const q = min(this.load, ex, (.25 + ex * 2.2) * dt); this.load -= q; this.spilling = min(1, this.spilling + q * 12); fx.spill(W(f.at(...low), -.66), W(f.at(...low), .66), q, v); } if (this.load < .004 && this.cap < .1) this.load = 0;

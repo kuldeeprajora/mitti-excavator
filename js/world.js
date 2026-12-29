@@ -24,9 +24,11 @@ void lay(vec2 uv,float l,out vec3 c,out vec3 n){c=texture(tD,vec3(uv,l)).rgb;n=t
 void lay2(vec2 uv,float l,float k,out vec3 c,out vec3 n){vec3 c2,n2;lay(uv,l,c,n);lay(vec2(uv.y,-uv.x)*.37+.31,l,c2,n2);c=mix(c,c2,k);n=mix(n,vec3(-n2.y,n2.x,n2.z),k);}
 G ground(vec3 p,vec3 N,float loose,float dist,float wet,float comp){
   G g; float big=vn(p.xz*.13),med=vn(p.xz*.7+9.),k=smoothstep(.35,.65,vn(p.xz*.31+3.)); vec3 c0,n0,c1,n1,c2,n2,c3,n3;
-  float steep=smoothstep(.80,.62,N.y+med*.08-.04), sc=mix(1.,.55,smoothstep(20.,90.,distance(p,cameraPosition)));
+  float steep=smoothstep(.80,.62,N.y+med*.08-.04), sc=1.;
   lay2(p.xz/5.5*sc,0.,k,c0,n0); lay2(p.xz/2.6*sc,1.,k*.6,c1,n1); lay2(p.xz/1.9*sc,2.,k*.6,c2,n2);
   float lum=dot(c0,vec3(.3,.6,.1)); c0=mix(c0,vec3(lum)*vec3(.80,1.18,.36),.72)*mix(.85,1.25,big); 
+  float clay=vn(p.xz*.24+med*.42);
+  c1*=mix(vec3(.62,.61,.59),vec3(1.14,1.05,.96),smoothstep(.21,.76,clay));
   c1*=mix(vec3(.80,.72,.62),vec3(1.0,.88,.74),big); c2*=vec3(1.18,1.0,.86);
   float gr=clamp((1.-dist)*(1.-steep),0.,1.); gr=smoothstep(.25,.75,gr+(n0.z-.5)*.5+(med-.5)*.3);
   float ls=smoothstep(.02,.22,loose+(n2.z-.5)*.12);
@@ -95,8 +97,18 @@ export function buildWorld(scene, tx, q) {
   /* ground inside the simulation */
   const vH = 'varying vec3 vP; varying vec3 vNw; varying vec4 vS; varying vec2 vUv2;', gm = patch(new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: .75 }), 'ground', vH,
     VDISP + 'vec3 objectNormal=normalize(vec3(hl-hr,2.*DX,hd-hu));', 'vec3 transformed=pp; vP=pp; vNw=objectNormal; vS=s0; vUv2=uv;',
-    vH + GROUND + 'uniform sampler2D tW; G gg;',
+    vH + GROUND + 'uniform sampler2D trails,tW; G gg;',
     `{vec4 t2=texture2D(T2,vUv2); vec3 nn=normalize(vNw); gg=ground(vP,nn,vS.b,t2.g,t2.r,t2.b); vec3 c=gg.col;
+      vec2 uvTrack=(vP.xz+HALF)/SPAN;
+      vec2 mark=texture2D(trails,uvTrack).rg;
+      float contact=1.-smoothstep(.09,.23,abs(mark.g*12.75-6.-vS.r));
+      float press=mark.r*contact;
+      vec2 texel=1./vec2(textureSize(trails,0));
+      vec2 slope=vec2(texture2D(trails,uvTrack+vec2(texel.x,0.)).r-texture2D(trails,uvTrack-vec2(texel.x,0.)).r,
+                      texture2D(trails,uvTrack+vec2(0.,texel.y)).r-texture2D(trails,uvTrack-vec2(0.,texel.y)).r);
+      gg.off.xz+=slope*.48*contact;
+      gg.rough=mix(gg.rough,.52,press);
+      c*=1.-press*.53;
       float dp=vS.g-vP.y; if(vS.a>.01&&dp>.01){float ca=pow(texture2D(tW,vP.xz*.16+vec2(time*.03,time*.021)).g*texture2D(tW,vP.xz*.19-vec2(time*.027,-time*.018)).g*3.2,3.);c*=.80+ca*.45*smoothstep(0.,.3,dp)*exp(-dp*.5);}
       if(grade>.5&&vP.x>${PAD.x0.toFixed(1)}&&vP.x<${PAD.x1.toFixed(1)}&&vP.z>${PAD.z0.toFixed(1)}&&vP.z<${PAD.z1.toFixed(1)}){float e=vP.y-${PAD.y.toFixed(2)};vec3 t=abs(e)<.16?vec3(.05,.6,.12):e>0.?vec3(.8,.12,.03):vec3(.05,.25,.9);vec2 gl=abs(fract(vP.xz)-.5);c=mix(c,t,.30+.35*step(.47,max(gl.x,gl.y)));}
       diffuseColor.rgb=c*gg.ao;}`, 'float roughnessFactor=gg.rough;', 'normal=normalize((viewMatrix*vec4(normalize(normalize(vNw)+gg.off),0.)).xyz);');
@@ -133,12 +145,21 @@ export function buildWorld(scene, tx, q) {
 
   /* trees */
   { const L = []; let tries = 0; while (L.length < q.trees && tries++ < 60000) { const a = Math.random() * 6.283, r = 40 + Math.pow(Math.random(), 1.5) * 250, x = Math.cos(a) * r, z = Math.sin(a) * r; if (Math.max(Math.abs(x), Math.abs(z)) < 40.5) continue; const den = fbm(x * .02 + 20, z * .02, 3) + (z < -30 ? .12 : 0) - (Math.max(Math.abs(x), Math.abs(z)) < 48 ? .08 : 0); if (den < .47 + Math.random() * .12) continue; if (L.some(t => (t[0] - x) ** 2 + (t[2] - z) ** 2 < 7)) continue; L.push([x, baseHeight(x, z) - .15, z, .75 + Math.random() * .5, Math.floor(Math.random() * 3.35), Math.random() * 6.283]); }
+    // Saplings break up the regular line of trunks at the edge of the forest.
+    for (const [x,,z,,type,angle] of L.slice()) {
+      if (Math.hypot(x,z)>95) continue;
+      for (let j=1;j<=3;j++) {
+        const X=x+Math.sin(angle+j*2)*3, Z=z+Math.cos(angle+j*2)*3;
+        if (Math.max(Math.abs(X),Math.abs(Z))<39) continue;
+        L.push([X,baseHeight(X,Z)-.55,Z,.12+.21*noise(X,Z),type,angle+j]);
+      }
+    }
     const g = new THREE.InstancedBufferGeometry(), b = new THREE.PlaneGeometry(1, 1); g.index = b.index; g.setAttribute('position', b.attributes.position); g.setAttribute('uv', b.attributes.uv); g.setAttribute('tp', new THREE.InstancedBufferAttribute(new Float32Array(L.flatMap(t => [t[0], t[1], t[2], t[3]])), 4)); g.setAttribute('tq', new THREE.InstancedBufferAttribute(new Float32Array(L.flatMap(t => [t[4], t[5]])), 2)); g.instanceCount = L.length;
     const vs = COMMON + `attribute vec4 tp; attribute vec2 tq; varying vec2 vU; varying vec3 vR,vF; varying float vDist,vT,vH; void main(){ vec3 d=cameraPosition-tp.xyz; d.y=0.; d=normalize(d); vF=d; vR=vec3(d.z,0.,-d.x); float az=atan(d.x,d.z)-tq.y; float k=mod(floor(az/.785398+.5)+16.,8.);
       vec3 w=tp.xyz+(vR*position.x*10.5+vec3(0,1,0)*((position.y+.5)*21.-.3))*tp.w; w.x+=sin(time*.9+tp.x)*.06*(position.y+.5); vH=position.y+.5; vU=vec2((k+uv.x*.98+.01)/8.,1.-(tq.x+1.-uv.y)/4.); vT=fract(tq.y*7.3); vec4 mv=viewMatrix*vec4(w,1.); vDist=-mv.z; gl_Position=projectionMatrix*mv; }`;
     const uu = { ...U, tc: { value: tx.tc }, tn: { value: tx.tn } };
     const m = new THREE.ShaderMaterial({ uniforms: uu, side: THREE.DoubleSide, vertexShader: vs, alphaToCoverage: true, fragmentShader: COMMON + `uniform sampler2D tc,tn; varying vec2 vU; varying vec3 vR,vF; varying float vDist,vT,vH; void main(){ vec4 c=texture2D(tc,vU); float a=clamp((c.a-.38)/max(fwidth(c.a),.0001)+.5,0.,1.); if(a<.05)discard; vec3 col=c.rgb/max(c.a,.3); vec3 n=texture2D(tn,vU).xyz*2.-1.; vec3 N=normalize(vR*n.x+vec3(0,1,0)*n.y+vF*max(n.z,.15));
-      float gl=smoothstep(-.01,.03,col.g-col.b*1.25); col=mix(col*1.05,vec3(dot(col,vec3(.35,.55,.1)))*mix(vec3(.85,1.25,.42),vec3(1.1,1.2,.5),vT)*1.9,gl); float df=max(0.,dot(N,sunDir))*.75+.22*max(0.,dot(N,sunDir)*.5+.5)+pow(max(0.,dot(-vF,sunDir)),2.)*.25; gl_FragColor=vec4(fogIt(col*(sunCol*df+amb*(.5+.4*N.y)),vDist),a); }` });
+      float gl=smoothstep(-.01,.03,col.g-col.b*1.25); col=mix(col*1.05,vec3(dot(col,vec3(.35,.55,.1)))*mix(vec3(.85,1.25,.42),vec3(1.1,1.2,.5),vT)*1.18,gl); float df=max(0.,dot(N,sunDir))*.75+.22*max(0.,dot(N,sunDir)*.5+.5)+pow(max(0.,dot(-vF,sunDir)),2.)*.25; gl_FragColor=vec4(fogIt(col*mix(.36,1.,smoothstep(.02,.73,vH))*(sunCol*df+amb*(.5+.4*N.y)),vDist),a); }` });
     const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.castShadow = true; o.customDepthMaterial = new THREE.ShaderMaterial({ uniforms: uu, side: THREE.DoubleSide, vertexShader: vs, fragmentShader: '#include <packing>\nuniform sampler2D tc; varying vec2 vU; void main(){if(texture2D(tc,vU).a<.4)discard;gl_FragColor=packDepthToRGBA(gl_FragCoord.z);}' }); scene.add(o); W.treePos = L; }
 
   /* sky */
@@ -155,14 +176,14 @@ export function buildWorld(scene, tx, q) {
       void main(){ vec4 s1=bil(T1,vP.xz); vec2 v=s1.xy; float sp=length(v),foam=s1.z,turb=clamp(s1.w*7.,0.,1.);
         vec3 V=normalize(cameraPosition-vP); vec2 uv=gl_FragCoord.xy/res; float lod=1./(1.+vVz*.03);
         vec4 f1=flow(vP.xz,v,.23),f2=flow(vP.xz+7.,v*.8,.071); vec2 wind=vec2(time*.05,time*.032); vec4 f3=texture2D(tW,vP.xz*.11+wind),f4=texture2D(tW,vP.zx*.27-wind*1.4);
-        float calm=smoothstep(.02,.5,vDep),am=(.10+.42*min(sp,3.))*lod; vec2 sl=(f1.ba-.5)*am*1.6+(f2.ba-.5)*am+((f3.ba-.5)*.34+(f4.ba-.5)*.26)*calm*mix(.45,1.,lod);
+        float calm=smoothstep(.02,.5,vDep),am=(.055+.36*min(sp,3.))*lod; vec2 sl=(f1.ba-.5)*am*1.6+(f2.ba-.5)*am+((f3.ba-.5)*.18+(f4.ba-.5)*.14)*calm*mix(.45,1.,lod);
         vec3 N=normalize(normalize(vN)+vec3(-sl.x,0.,-sl.y)); if(dot(N,V)<0.) N=normalize(N-V*dot(N,V)*1.05);
         float sd=lin(texture2D(depthTex,uv).r),th=max(0.,sd-vVz); vec3 Nv=(vMat*vec4(N-normalize(vN),0.)).xyz; vec2 ru=uv+Nv.xy*vec2(res.y/res.x,1.)*min(th,1.2)*.22/(.4+vVz*.12); float d2=lin(texture2D(depthTex,ru).r); if(d2<vVz) {ru=uv;d2=sd;} th=max(0.,d2-vVz);
         vec3 bed=texture2D(sceneTex,ru).rgb; float vdep=max(.05,abs(V.y)); float opt=min(th,vDep/vdep*1.6+.4);
-        vec3 ext=mix(vec3(.95,.52,.50),vec3(2.6,3.2,4.2),turb)*(.55+turb*2.4); vec3 light=sunCol*max(.15,sunDir.y)*.32+amb*.5; vec3 scat=mix(vec3(.022,.036,.028),vec3(.150,.098,.058),turb)*light*1.5;
+        vec3 ext=mix(vec3(.95,.52,.50),vec3(2.6,3.2,4.2),turb)*(.55+turb*2.4); vec3 light=sunCol*max(.15,sunDir.y)*.32+amb*.5; vec3 scat=mix(vec3(.016,.054,.049),vec3(.150,.098,.058),turb)*light*1.5;
         vec3 body=mix(scat,bed,exp(-ext*opt));
         float F=.02+.98*pow(1.-max(0.,dot(N,V)),5.); vec3 R=reflect(-V,N); R.y=abs(R.y); vec3 refl=skyc(R,2.5);
-        if(ssr>.5){ vec3 p=vP; float st=.35; vec3 hit=vec3(-1.); for(int i=0;i<18;i++){p+=R*st;st*=1.28;vec4 c=proj*vMat*vec4(p,1.);vec2 q=c.xy/c.w*.5+.5;if(c.w<0.||q.x<0.||q.x>1.||q.y>1.||q.y<0.)break;float z=lin(texture2D(depthTex,q).r);if(z<c.w&&c.w-z<st*1.6+.4&&z>nf.x*1.02+1.5){hit=vec3(q,1.);break;}} if(hit.z>0.){vec2 e=smoothstep(vec2(0.),vec2(.12),hit.xy)*smoothstep(vec2(0.),vec2(.12),1.-hit.xy);refl=mix(refl,min(texture2D(sceneTex,hit.xy).rgb,vec3(3.)),e.x*e.y);} }
+        if(ssr>.5){ vec3 p=vP; float st=.35; vec3 hit=vec3(-1.); for(int i=0;i<18;i++){p+=R*st;st*=1.28;vec4 c=proj*vMat*vec4(p,1.);vec2 q=c.xy/c.w*.5+.5;if(c.w<0.||q.x<0.||q.x>1.||q.y>1.||q.y<0.)break;float z=lin(texture2D(depthTex,q).r);if(z<c.w&&c.w-z<st*1.6+.4&&z>nf.x*1.02+1.5){hit=vec3(q,1.);break;}} if(hit.z>0.){vec2 e=smoothstep(vec2(0.),vec2(.12),hit.xy)*smoothstep(vec2(0.),vec2(.12),1.-hit.xy);refl=mix(refl,min(texture2D(sceneTex,hit.xy).rgb,vec3(3.)),e.x*e.y*.78);} }
         vec3 H=normalize(V+sunDir); float nh=max(0.,dot(N,H)),a2=.0012+.004*(1.-lod); float D=a2/(3.14159*pow(nh*nh*(a2-1.)+1.,2.)); 
         vec3 c=mix(body,refl,F)+sunCol*min(D*.02,6.)*max(0.,dot(N,sunDir))*F*4.;
         float steep=1.-normalize(vN).y; float fm=clamp(foam*1.15+steep*sp*.35,0.,1.); vec4 g1=flow(vP.xz,v,.31),g2=flow(vP.xz+3.,v,.83); float pat=g1.r*.62+g2.r*.45+(g2.g-.5)*.3; float fo=smoothstep(1.02-fm*.78,1.5-fm*.72,pat+.12*fm)*smoothstep(.0,.12,fm); fo=max(fo,smoothstep(.5,1.,fm)*.30*(g1.g+g2.r)); fo*=.55+.45*smoothstep(.25,.6,g2.g+g1.r*.4);

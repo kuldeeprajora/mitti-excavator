@@ -43,3 +43,13 @@ Then open http://localhost:8000. Checks: `node tools/test_sim.mjs` and `node too
 
 - [three.js](https://threejs.org), MIT licence
 - Ground textures, sky and source trees from [Poly Haven](https://polyhaven.com), CC0
+- [Fern 02](https://polyhaven.com/a/fern_02) from Poly Haven, [CC0](https://polyhaven.com/license). The local glTF uses the original geometry with 1K diffuse and alpha maps. The normal and packed material maps have been omitted.
+
+## Terrain and machine detail
+
+- The excavator samples loose soil and water beneath each track separately. The belts can slip and the machine can pull toward softer ground.
+- Both vehicles stamp the ground as they move. The fine tread pattern is a rendering effect over the existing soil compaction simulation. It fades where the soil elevation changes and resets with the mission.
+- The bucket picks up soil on contact. Immersion rinses the coating and leaves a wet sheen that dries over time.
+- The low preset uses a 1024² tread map and fewer plants. Medium and high use a 2048² map.
+
+To check the effects, open Free dig, press C, orbit to the side, and hold Shift + W for two seconds. Look behind both tracks. Switch to the truck with T and drive forward to compare the tyre patterns. Press R to clear the site. To check the bucket, dig into the bank and then dip the cutting edge in the reservoir.
