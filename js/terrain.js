@@ -1,5 +1,5 @@
 // Shared world definition: used by the worker (simulation) and the page (far terrain, props).
-export const N = 384, DX = 0.2, HALF = N * DX / 2;
+export const N = 544, DX = 0.2, HALF = N * DX / 2;
 const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
 export function noise(x, y) {
   const xi = Math.floor(x), yi = Math.floor(y); let fx = x - xi, fy = y - yi;
@@ -17,6 +17,11 @@ export const PAD = { x0: -28, x1: -20, z0: 12, z1: 19, y: 0.68 };
 export const HAUL = { x: -26.5, z: -.6, r: 4.2 };
 export const DRAIN = { x: 9, z: 33.6 };
 
+// A graded ring road with ramps from both ends of the dam.
+export function roadDistance(x,z) {
+  const radius = Math.hypot(Math.max(0,Math.abs(x)-33),Math.max(0,Math.abs(z)-33));
+  return Math.min(Math.abs(radius-12), Math.hypot(z,Math.max(0,32-Math.abs(x))));
+}
 export function baseHeight(x, z, gapOpen = true) {
   const n1 = fbm(x * .06 + 11, z * .06 + 5, 4) - .5, n2 = fbm(x * .35, z * .35, 4) - .5;
   let h = .65 + n1 * .7 + n2 * .16;
@@ -52,9 +57,21 @@ export function baseHeight(x, z, gapOpen = true) {
     const g = Math.abs(x - GAP.x + Math.sin(z * .5) * .35) + n2 * 1.2;
     h = Math.min(h, mix(-1.05 - ss(0, 5, z) * .5 + n2 * .3, h, Math.max(ss(1.1, 2.7, g), ss(6.5, 9, Math.abs(z)))));
   }
+  const edge = Math.max(Math.abs(x),Math.abs(z));
+  if (edge>32) {
+    const yard = Math.hypot(x-35,z-34);
+    h = mix(h,.94+n2*.15,ss(13,9,yard));
+    // A benched clay pit with an open south ramp.
+    const pit = Math.hypot(x+36,(z+35)*.96);
+    const cut = ss(8,2,x+36)*ss(-23,-31,z);
+    const ramp = ss(-26,-39,z);
+    const bench = .9-1.1*ss(10,8,pit)-1.2*ss(6,4,pit);
+    h = mix(h,mix(bench,.9-2.3*ramp,cut*ss(4,1,Math.abs(x+36)))+n2*.3,ss(13,10,pit));
+    h = mix(h,.86+.44*ss(33,45,edge)+n2*.16,ss(5.3,3.1,roadDistance(x,z)));
+  }
   return h;
 }
-const PILES = [[-6.6, 8.4, 3.7, 2.4], [-12.5, 7.6, 3.2, 1.9], [-4.6, 13, 2.6, 1.3], [17.5, 1.2, 2.4, 1.3], [-24, 26, 4.5, 2.5]];
+const PILES = [[33,32,4,2.7],[38,37,3.1,1.7],[-36,-35,2.8,1.4],[-6.6, 8.4, 3.7, 2.4], [-12.5, 7.6, 3.2, 1.9], [-4.6, 13, 2.6, 1.3], [17.5, 1.2, 2.4, 1.3], [-24, 26, 4.5, 2.5]];
 export function looseHeight(x, z, mission) {
   let s = 0;
   for (const [px, pz, r, hh] of PILES) { const d = Math.hypot(x - px, z - pz) + (noise(x * 1.1, z * 1.1) - .5) * .8; s = Math.max(s, hh * (1 - d / r)); }
@@ -73,5 +90,7 @@ export function disturbed(x, z) { // 1 = bare earth, 0 = grass
   d = Math.max(d, ss(-34, -30, x + n * 6) * ss(25, 21.5, x + n * 5) * ss(-6, -3, z) * ss(29, 23, z + n * 7));
   d = Math.max(d, ss(9.6, 7.6, Math.hypot(x - POND.x, z - POND.z) + n * 3));
   d = Math.max(d, ss(.64, .7, fbm(x * .05 + 9, z * .05, 3)));
+  d = Math.max(d,ss(3.9,3.1,roadDistance(x,z)+n*.75),
+    ss(12,9,Math.hypot(x-35,z-34)),ss(13,10,Math.hypot(x+36,z+35)));
   return d;
 }

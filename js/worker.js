@@ -3,7 +3,7 @@ import { N } from './terrain.js';
 let sim, acc = 0; const pool = [];
 const mk = () => ({ T0: new Float32Array(N * N * 4), T1: new Float32Array(N * N * 4), T2: new Uint8Array(N * N * 4) });
 onmessage = ({ data: m }) => {
-  if (m.type === 'reset') { sim ? sim.reset(m.opts) : sim = new Sim(m.opts); pool.push(mk(), mk()); send({ reset: m.id }, true); return; }
+  if (m.type === 'reset') { sim ? sim.reset(m.opts) : sim = new Sim(m.opts); acc = 0; if (!pool.length) pool.push(mk()); send({ reset: m.id }, true); return; }
   if (m.buf) pool.push(m.buf);
   if (m.type !== 'step') return;
   const t0 = performance.now(), out = { got: 0, shoved: 0, firm: 0 }; let water = 0;

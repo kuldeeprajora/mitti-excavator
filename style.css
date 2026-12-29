@@ -74,3 +74,4 @@ kbd{font:600 15px/1 var(--f);display:inline-block;min-width:24px;text-align:cent
   #cards .card{padding:10px}
   .card small,.card em{grid-row:1}
 }
+#map{position:absolute;right:16px;bottom:86px;border:1px solid #ffffff44;border-radius:10px;width:min(16vw,156px)} .touch #map{bottom:auto;top:70px}@media(max-width:760px){.touch #map{top:160px}}

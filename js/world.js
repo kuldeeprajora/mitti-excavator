@@ -144,13 +144,13 @@ export function buildWorld(scene, tx, q) {
     const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.receiveShadow = o.castShadow = true; o.customDepthMaterial = depthMat(vh, 'mat3 M3;vec3 cc;vec3 transformed=place(position,cc,M3);'); scene.add(o); W.clods = o; }
 
   /* trees */
-  { const L = []; let tries = 0; while (L.length < q.trees && tries++ < 60000) { const a = Math.random() * 6.283, r = 40 + Math.pow(Math.random(), 1.5) * 250, x = Math.cos(a) * r, z = Math.sin(a) * r; if (Math.max(Math.abs(x), Math.abs(z)) < 40.5) continue; const den = fbm(x * .02 + 20, z * .02, 3) + (z < -30 ? .12 : 0) - (Math.max(Math.abs(x), Math.abs(z)) < 48 ? .08 : 0); if (den < .47 + Math.random() * .12) continue; if (L.some(t => (t[0] - x) ** 2 + (t[2] - z) ** 2 < 7)) continue; L.push([x, baseHeight(x, z) - .15, z, .75 + Math.random() * .5, Math.floor(Math.random() * 3.35), Math.random() * 6.283]); }
+  { const L = []; let tries = 0; while (L.length < q.trees && tries++ < 60000) { const a = Math.random() * 6.283, r = 40 + Math.pow(Math.random(), 1.5) * 250, x = Math.cos(a) * r, z = Math.sin(a) * r; if (Math.max(Math.abs(x), Math.abs(z)) < HALF+1) continue; const den = fbm(x * .02 + 20, z * .02, 3) + (z < -30 ? .12 : 0) - (Math.max(Math.abs(x), Math.abs(z)) < 48 ? .08 : 0); if (den < .47 + Math.random() * .12) continue; if (L.some(t => (t[0] - x) ** 2 + (t[2] - z) ** 2 < 7)) continue; L.push([x, baseHeight(x, z) - .15, z, .75 + Math.random() * .5, Math.floor(Math.random() * 3.35), Math.random() * 6.283]); }
     // Saplings break up the regular line of trunks at the edge of the forest.
     for (const [x,,z,,type,angle] of L.slice()) {
       if (Math.hypot(x,z)>95) continue;
       for (let j=1;j<=3;j++) {
         const X=x+Math.sin(angle+j*2)*3, Z=z+Math.cos(angle+j*2)*3;
-        if (Math.max(Math.abs(X),Math.abs(Z))<39) continue;
+        if (Math.max(Math.abs(X),Math.abs(Z))<HALF+.5) continue;
         L.push([X,baseHeight(X,Z)-.55,Z,.12+.21*noise(X,Z),type,angle+j]);
       }
     }

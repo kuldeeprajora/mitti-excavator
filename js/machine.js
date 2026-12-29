@@ -106,7 +106,7 @@ export class Machine {
     const leftSpeed = travel(-1), rightSpeed = travel(1);
     const F = (leftSpeed + rightSpeed) / 2, dy = (rightSpeed - leftSpeed) / 2.4 * .75, fxv = cos(this.yaw), fzv = -sin(this.yaw); let nx = this.x + fxv * F * dt, nz = this.z + fzv * F * dt; const s = Math.sign(F) || 1;
     const ahead = max(this.solid(nx + fxv * 2.1 * s - fzv * 1.1, nz + fzv * 2.1 * s + fxv * 1.1), this.solid(nx + fxv * 2.1 * s + fzv * 1.1, nz + fzv * 2.1 * s - fxv * 1.1)), edgeY = this.y + 2.1 * s * sin(this.pitch); this.stuck = 0;
-    if (abs(F) > .02 && (ahead > edgeY + .75 || max(abs(nx), abs(nz)) > 34.5 || (this.pitch * s > .52) || this.h(nx + fxv * 2 * s, nz + fzv * 2 * s, 3) > 1.7 || (this.bump && this.bump(nx, nz, this.x, this.z)))) { nx = this.x; nz = this.z; this.stuck = 1; }
+    if (abs(F) > .02 && (ahead > edgeY + .75 || max(abs(nx), abs(nz)) > HALF-4 || (this.pitch * s > .52) || this.h(nx + fxv * 2 * s, nz + fzv * 2 * s, 3) > 1.7 || (this.bump && this.bump(nx, nz, this.x, this.z)))) { nx = this.x; nz = this.z; this.stuck = 1; }
     this.moving = hypot(nx - this.x, nz - this.z) / dt + abs(dy) * .8; this.x = nx; this.z = nz; this.yaw += dy * dt; pw += (abs(this.tv[0]) + abs(this.tv[1])) * .35;
     // ---- ground contact: fit a plane through the support under both tracks
     const H = [[], []]; for (let t = 0; t < 2; t++) for (let i = -3; i <= 3; i++) { const a = i * .6, b = t ? 1.2 : -1.2; H[t].push(this.solid(this.x + fxv * a + sin(this.yaw) * b, this.z + fzv * a + cos(this.yaw) * b)); }

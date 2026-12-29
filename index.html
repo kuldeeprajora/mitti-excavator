@@ -15,6 +15,7 @@
 <body>
 <canvas id="c" aria-label="Excavator game view"></canvas>
 <div id="hud">
+<canvas hidden id="map" width="156" height="156" aria-label="Site map"></canvas>
   <section id="obj"><h2 id="mName"></h2><p id="brief"></p><p id="tip"></p><div id="prog"><div id="pbar"><i></i></div><span id="pval"></span></div><div id="load2"></div><label id="lakeBox" hidden>Lake level <output id="lakeV"></output><input id="lake" type="range" min="-1.6" max="0.5" step="0.05" value="-0.35"></label></section>
   <nav id="btns"><button id="bSwitch">Truck</button><button id="bCam">Camera</button><button id="bDrive" aria-pressed="false">Drive</button><button id="bSound" aria-pressed="true">Sound</button><button id="bHelp">Controls</button><button id="bPause">Pause</button></nav>
   <div id="keys"><span class="ex"><kbd>W</kbd><kbd>S</kbd> Arm</span><span class="ex"><kbd>A</kbd><kbd>D</kbd> Swing</span><span class="ex"><kbd>↑</kbd><kbd>↓</kbd> Boom</span><span class="ex"><kbd>←</kbd><kbd>→</kbd> Bucket</span><span class="ex"><kbd>Shift</kbd> + <kbd>WASD</kbd> Drive</span><span class="tr"><kbd>W</kbd><kbd>S</kbd> Drive</span><span class="tr"><kbd>A</kbd><kbd>D</kbd> Steer</span><span class="tr"><kbd>↑</kbd><kbd>↓</kbd> Tip bed</span><span><kbd>T</kbd> Switch</span><span><kbd>C</kbd> Camera</span></div>

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { U } from './world.js';
 import { patch } from './world.js';
-import { HAUL } from './terrain.js';
+import { HAUL, HALF } from './terrain.js';
 const { sin, cos, max, min, abs, hypot, tan } = Math, cl = (x, a, b) => x < a ? a : x > b ? b : x;
 const HX = -3.1, HY = 1.3, L = 4.7, WD = 2.38, NX = 14, NZ = 7, DXB = L / NX, DZB = WD / NZ, CAP = 9, RIM = 1.2, FL = .12, WR = .58;
 export class Truck {
@@ -26,7 +26,7 @@ export class Truck {
     const M = this.M; this.warm += dt; const fxv = cos(this.yaw), fzv = -sin(this.yaw), wet = M.h(this.x, this.z, 3), soft = M.h(this.x, this.z, 2); this.depth = wet;
     const want = inp.f > 0 ? inp.f * 7.5 : inp.f * 3, brake = want * this.speed < -.05, grip = 1 / (1 + max(0, soft - .15) * 1.2 + max(0, wet - .3) * 1.5), a = inp.f === 0 ? 2.2 : brake ? 6 : 1.9 * (1 - .35 * this.load / CAP); this.speed += cl(want * grip * (1 - .45 * this.tip01) - this.speed, -a * dt, a * dt); this.steer += cl(inp.t * .56 / (1 + abs(this.speed) * .10) - this.steer, -1.1 * dt, 1.1 * dt);
     let nx = this.x + fxv * this.speed * dt, nz = this.z + fzv * this.speed * dt; const s = Math.sign(this.speed) || 1, e = s > 0 ? 3.7 : 3.2, px = nx + fxv * e * s, pz = nz + fzv * e * s; this.stuck = 0; const ahead = max(this.solid(px + sin(this.yaw) * .9, pz + cos(this.yaw) * .9), this.solid(px - sin(this.yaw) * .9, pz - cos(this.yaw) * .9)), py = this.y + e * s * sin(this.pitch);
-    if (abs(this.speed) > .02 && (ahead > py + .95 || this.pitch * s > .42 || max(abs(px), abs(pz)) > 36.5 || M.h(px, pz, 3) > 1.3 || this.solid(px, pz) < py - 1.9 || (this.bump && this.bump(nx, nz, this.x, this.z)))) { nx = this.x; nz = this.z; if (abs(this.speed) > 1.5) this.vp += .05 * s; this.speed = 0; this.stuck = abs(inp.f) > 0 ? 1 : 0; }
+    if (abs(this.speed) > .02 && (ahead > py + .95 || this.pitch * s > .42 || max(abs(px), abs(pz)) > HALF-1.5 || M.h(px, pz, 3) > 1.3 || this.solid(px, pz) < py - 1.9 || (this.bump && this.bump(nx, nz, this.x, this.z)))) { nx = this.x; nz = this.z; if (abs(this.speed) > 1.5) this.vp += .05 * s; this.speed = 0; this.stuck = abs(inp.f) > 0 ? 1 : 0; }
     this.moving = abs(this.speed) / 4; this.x = nx; this.z = nz; this.yaw -= this.speed / 4.5 * tan(this.steer) * dt; this.spin += this.speed / WR * dt; this.phase[0] = this.spin;
     // suspension: plane through the wheel contacts
     let f = 0, r = 0, l = 0, q = 0; const cy = cos(this.yaw), sy = sin(this.yaw); for (const w of this.wheels) { const u = w.userData; u.h = this.solid(this.x + cy * u.x + sy * u.z, this.z - sy * u.x + cy * u.z); if (u.steer) f += u.h / 2; else r += u.h / 8; if (u.z > 0) q += u.h / 5; else l += u.h / 5; }

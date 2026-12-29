@@ -26,7 +26,7 @@ const MISSIONS = {
   haul: { name: 'Load and haul', brief: 'Fill the dump truck with the excavator, drive it to the marked area on the west side and tip out 8 m³.', tip: 'Press T, or tap the orange button, to change between the excavator and the truck.', start: { x: -3.7, z: 0, yaw: 0 }, truck: { x: -11.6, z: 1.1, yaw: Math.PI }, opts: { gapOpen: false }, hold: .5, unit: () => `${T.delivered.toFixed(1)} / 8 m³`, prog: () => cl(T.delivered / 8, 0, 1), done: () => T.delivered >= 8, tab: 'LOAD TRUCK', target: 2.6 },
   canal: { name: 'Dig the canal', brief: 'The pond on the east side is dry. Dig out the bank left in the half-finished canal so the lake can fill it.', tip: 'Dig the middle first and open the lake side last. The channel must be lower than the lake.', start: { x: 20.6, z: .4, yaw: 0 }, truck: { x: 11.5, z: 0, yaw: Math.PI }, opts: { gapOpen: false }, hold: 1, unit: m => `${m.pond.toFixed(0)} / 70 m³`, prog: m => cl(m.pond / 70, 0, 1), done: m => m.pond >= 70, tab: 'DIG CHANNEL', target: -1.2 },
   pad: { name: 'Level the pad', brief: 'Prepare the ground for a site office. Green is at the right height, red is too high, blue is too low.', tip: 'Drag the bucket flat across the high spots and push that soil into the low ones. Spare soil can go in the truck.', start: { x: -14.6, z: 15.4, yaw: Math.PI }, opts: { gapOpen: false }, hold: 1, unit: m => `${(m.grade * 100).toFixed(0)} / 70 %`, prog: m => cl(m.grade / .7, 0, 1), done: m => m.grade >= .7, tab: 'GRADE PAD', target: PAD.y },
-  free: { name: 'Free dig', brief: 'No goal. Build dams, dig canals, change the lake level and watch what the water does.', tip: 'Press R to reset the site.', start: { x: -3.7, z: 0, yaw: 0 }, opts: {}, tab: 'FREE DIG', target: 0 },
+  free: { name: 'Free dig', brief: 'Follow the perimeter road to the northwest quarry or the southeast stockyard. Dig anywhere.', tip: 'Press R to reset the site.', start: { x: -3.7, z: 0, yaw: 0 }, opts: {}, tab: 'FREE DIG', target: 0 },
 };
 
 let renderer; try { renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: false, powerPreference: 'high-performance' }); } catch (e) { fail('This browser could not start WebGL 2. Try the latest Chrome, Edge or Safari.'); throw e; }
@@ -63,6 +63,12 @@ function setupSky(t) { // turn the panorama so the sun sits behind the cab, tame
 }
 function buildProps(P) {
   const add = (n, x, z, ry = 0, f = {}) => { const o = P[n].clone(); o.position.set(x, baseHeight(x, z, false), z); o.rotation.y = ry; scene.add(o); props.push({ o, x, z, ...f }); return o; };
+  for(const [x,z,r] of [[30,38,.45],[31,39.6,.4],[-32,-28,-.4]]) add('pipe',x,z,r,{up:.62});
+  for(const [x,z] of [[28,29],[25,33],[-30,-30],[-28,-32]]) add('barrier',x,z,.5);
+  for (const side of [-1,1]) for (let i=-30;i<=30;i+=10) {
+    add('stake',i,side*48.5);
+    add('stake',side*48.5,i);
+  }
   add('culvert', DRAIN.x, DRAIN.z + 1.0, -Math.PI / 2, { fixed: -5.0 + 1.15 }); add('pipe', -17.2, 2.9, .35, { up: .62 }); add('pipe', -16.6, 4.4, .30, { up: .62 }); add('pipe', -19.4, 3.6, .33, { up: .62 }); add('cabin', -32.6, 5, Math.PI / 2, { fixed: null, up: -.05 });
   for (const [x, z] of [[-1.6, 3.4], [-2.2, -3.0], [-12, 12.6], [-17.5, 9.5], [15, 3.2], [20.5, 5.4]]) add('cone', x, z, x); for (const [x, z, r] of [[-24, 9.4, 1.5], [-21.4, 9.5, 1.62], [-31.5, 10, .2]]) add('barrier', x, z, r);
   for (const [x, z] of [[PAD.x0, PAD.z0], [PAD.x1, PAD.z0], [PAD.x0, PAD.z1], [PAD.x1, PAD.z1], [26, 3.2], [30, 3.2], [26, -3.4], [30, -3.4], ...[...Array(8).keys()].map(i => [HAUL.x + Math.cos(i * .785 + .39) * HAUL.r, HAUL.z + Math.sin(i * .785 + .39) * HAUL.r])]) add('stake', x, z);
@@ -80,7 +86,7 @@ function onSim({ data: d }) {
 }
 function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), digs: M.digs, deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake }; if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
 
-function start(id) { return load(id).then(() => { mode = 'play'; paused = false; document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; $('#mName').textContent = MISSIONS[id].name; $('#brief').textContent = MISSIONS[id].brief; $('#tip').textContent = MISSIONS[id].tip; $('#prog').hidden = id === 'free'; $('#lakeBox').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
+function start(id) { return load(id).then(() => { mode = 'play'; paused = false; document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; $('#mName').textContent = MISSIONS[id].name; $('#brief').textContent = MISSIONS[id].brief; $('#tip').textContent = MISSIONS[id].tip; $('#prog').hidden = id === 'free'; $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
 function menu() { mode = 'menu'; document.body.classList.remove('play'); $('#menu').hidden = false; $('#win').hidden = $('#pause').hidden = $('#help').hidden = true; renderCards(); }
 const objectives = {
   dam: 'Seal the breach with soil',
@@ -151,6 +157,20 @@ function drawScreens() {
 }
 
 /* ---------------------------------------------------------------- loop */
+let mapTime=0;
+function drawMap(){
+  const ctx=$('#map').getContext('2d'), size=156, scale=size/(2*HALF);
+  const pt=x=>78+x*scale;
+  ctx.fillStyle='#181e1deb';ctx.fillRect(0,0,size,size);
+  ctx.lineWidth=6;ctx.strokeStyle='#927457';ctx.beginPath();ctx.roundRect(pt(-45),pt(-45),90*scale,90*scale,12*scale);ctx.stroke();
+  ctx.fillStyle='#3c829c';ctx.beginPath();ctx.ellipse(pt(2),pt(-20),32*scale,15*scale,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 10px system-ui';ctx.fillText('Quarry',11,30);ctx.fillText('Stockyard',86,131);ctx.fillText('N',74,12);
+  for(const vehicle of [M,T]){
+    ctx.save();ctx.translate(pt(vehicle.x),pt(vehicle.z));ctx.rotate(-vehicle.yaw);
+    ctx.fillStyle=(active ? T : M)===vehicle?'#ff9e30':'#fff';
+    ctx.beginPath();ctx.moveTo(7,0);ctx.lineTo(-4,4);ctx.lineTo(-2,0);ctx.lineTo(-4,-4);ctx.fill();ctx.restore();
+  }
+}
 function tickGame(dt) {
   const on = mode === 'play' && !paused; if (!ready || !M.T0) return; const inp = on ? input.read() : { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; if (input.override) Object.assign(inp, input.override);
   if (!paused) { time += dt; U.time.value = time; const Z = { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; M.update(dt, active ? Z : inp, fx); T.update(dt, active ? inp : Z, fx);
@@ -158,6 +178,7 @@ function tickGame(dt) {
     foliageTimer -= dt;
     if (foliageTimer <= 0) { refreshFerns?.(M); foliageTimer = .25; }
     fx.update(dt, (x, z, c) => M.h(x, z, c), buf.T0, buf.T1, cam, M.tip, Q); placeProps(dt); pump(dt); }
+  if (on && mission==='free' && (mapTime-=dt)<=0){drawMap();mapTime=.2;}
   if (on) { played += dt; $('#load2').textContent = active ? `Truck ${T.load.toFixed(1)} / ${TRUCK_CAP} m³` + (mission === 'haul' && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - HAUL.x, T.tip[2] - HAUL.z); return d < HAUL.r ? '. Tip here' : `. Rear is ${d.toFixed(0)} m from the marked area`; })() : '') : `Bucket ${M.load.toFixed(1)} m³, truck ${T.load.toFixed(1)} m³`; const M_ = active ? T : M; const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); } $('#winT').textContent = MISSIONS[mission].name; $('#winS').textContent = `Finished in ${fmt(played)}. Best ${fmt(d[mission])}.`; $('#win').hidden = false; } } else { $('#pval').textContent = ''; }
     if (M_.stuck && (stuckT += dt) > .8) { toast(M_.depth > .9 ? 'Too deep to drive further' : 'The way is blocked. Turn, or level the ground first'); stuckT = -4; } else if (!M_.stuck) stuckT = Math.min(0, stuckT + dt); }
   const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, active ? { ...T, digging: M.digging, spilling: Math.max(T.spilling, M.spilling) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play');
