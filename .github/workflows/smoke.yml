@@ -1,0 +1,68 @@
+name: Launch packaged game
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build offline apps Actions run ID
+        required: true
+        type: string
+      platform:
+        type: choice
+        options: [both, windows, android]
+        default: both
+permissions:
+  actions: read
+  contents: read
+jobs:
+  launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            artifact: Mitti-Windows
+          - os: ubuntu-latest
+            platform: android
+            artifact: Mitti-Linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download packages built from main
+        if: inputs.platform == 'both' || inputs.platform == matrix.platform
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" > run.json
+          node -e 'const r=require("./run.json");if(r.conclusion!=="success"||r.path!==".github/workflows/packages.yml"||r.head_branch!=="main"||r.event!=="workflow_dispatch")process.exit(1)'
+          gh run download "$BUILD" -n "${{ matrix.artifact }}" -D binaries
+          mkdir evidence
+      - if: runner.os == 'Windows' && inputs.platform != 'android'
+        shell: pwsh
+        run: |
+          npm install --no-save playwright-core
+          $exe = (Get-ChildItem binaries -Recurse -Filter *.exe)[0]
+          Start-Process $exe.FullName -ArgumentList '--remote-debugging-port=9222','--remote-debugging-address=127.0.0.1','--enable-unsafe-swiftshader','--enable-logging=file',"--log-file=$PWD\evidence\electron.log"
+          node tools/windows-smoke.cjs
+      - if: runner.os == 'Linux' && inputs.platform != 'windows'
+        run: |
+          sudo chmod 666 /dev/kvm
+          cp "$(find binaries -name '*.apk')" game.apk
+      - if: runner.os == 'Linux' && inputs.platform != 'windows'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -skin 720x1280
+          script: bash tools/android-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.platform }}
+          path: evidence

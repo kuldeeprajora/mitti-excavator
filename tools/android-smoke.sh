@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+trap 'adb logcat -d >evidence/logcat.txt; adb exec-out screencap -p >evidence/final.png; grep -Ei "chromium.*CONSOLE|AndroidRuntime.*Exception" evidence/logcat.txt | tail -30 || true' EXIT
+adb install game.apk
+adb shell wm density 220
+adb shell am start -W -n com.kuldeeprajora.mitti/.MainActivity
+touchbutton(){
+  for i in {1..18}; do
+    sleep 3
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
+    adb pull /sdcard/ui.xml evidence/ui.xml >/dev/null
+    point=$(python3 - "$1" <<'PY'
+import xml.etree.ElementTree as ET,re,sys
+for node in ET.parse('evidence/ui.xml').iter('node'):
+    if sys.argv[1] in (node.get('text','')+node.get('content-desc','')):
+        a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
+        print((a+c)//2,(b+d)//2)
+        break
+PY
+)
+    if [ -n "$point" ]; then
+      echo "Tap $1 at $point"
+      adb exec-out screencap -p >"evidence/$2.png"
+      adb shell input tap $point
+      return
+    fi
+  done
+  head -c 1500 evidence/ui.xml
+  exit 1
+}
+touchbutton 'Stop the leak' menu
+touchbutton 'Got it' help
+touchbutton 'Camera' play
+touchbutton 'Pause' outside
+touchbutton 'Resume' paused
+sleep 2
