@@ -69,6 +69,8 @@ const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32
 
 async function boot() {
   let n = 0; const total = 18, tick = () => { $('#bar i').style.width = `${Math.min(100, ++n / total * 100)}%`; };
+  // Says in the log what is still missing when loading takes unusually long.
+  const waiting = new Set(), mark = (name, p) => { waiting.add(name); return p.finally(() => waiting.delete(name)); }, watch = setInterval(() => console.warn('Still loading: ' + [...waiting].join(', ')), 20000);
   dataTextures();
   plantFerns(scene, [700, 500, 300][['high', 'medium', 'low'].indexOf(level)], Q.ferns).then(f => { refreshFerns = f; foliageTimer = 0; }).catch(console.warn);
   // Build the site in the worker while the files download.
@@ -77,7 +79,7 @@ async function boot() {
   worker.postMessage({ type: 'reset', id: -1, opts: {} });
   // Machines that are still locked arrive in the background.
   const early = wins() ? FLEET : FLEET.slice(0, 2);
-  const [fleet, tx, gltf, hdr] = await Promise.all([loadFleet(renderer, early),loadTextures(tick), new GLTFLoader().loadAsync('assets/models.glb').then(g => (tick(), g)), new HDRLoader().setDataType(THREE.FloatType).loadAsync('assets/sky.hdr').then(h => (tick(), h)), loadFar().then(tick)]);
+  const [fleet, tx, gltf, hdr] = await Promise.all([mark('machines', loadFleet(renderer, early)), mark('pictures', loadTextures(tick)), mark('site', new GLTFLoader().loadAsync('assets/models.glb').then(g => (tick(), g))), mark('sky', new HDRLoader().setDataType(THREE.FloatType).loadAsync('assets/sky.hdr').then(h => (tick(), h))), mark('land', loadFar().then(tick))]);
   tick();
   sky = new Sky(renderer, scene, sun, hdr, Q); W = buildWorld(scene, tx, Q); const mats = dressMaterials(gltf.scene, tx), parts = {}; for (const o of [...gltf.scene.children]) { parts[o.name] = o; o.position.set(0, 0, 0); }
   buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); D = new Dozer(scene,fleet[2]||placeholder(),M); loader=new YardMachine(scene,fleet[3]||placeholder(),M); roller=new YardMachine(scene,fleet[4]||placeholder(),M,true); car=new Car(scene,M,renderer,Q.detail); fleetView = installFleet(fleet,M,T,parts); pro = new Pro(parts, tx, M, T); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => Math.max(T.obst(x,y,z),D.obst(x,y,z),loader.obst(x,y,z),roller.obst(x,y,z)); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
@@ -128,7 +130,7 @@ async function boot() {
   open = new Open({ finds, loose, scene, store, worker, M, T, sky, sound, toast, trees: W.trees, get places() { return places; }, mission: () => mission, fleet: () => fleetAll, cars: () => traffic?.cars || [], current, put, arrived, home() { fleetAll.forEach((v, i) => put(v, ...HOME[i])); arrived(); }, freeze(v) { paused = v; } });
   input = new Input($('#c'), onInput); document.body.classList.toggle('touch', input.touch); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   worker.onmessage = onSim;
-  applyVideo(); addEventListener('resize', resize); await load('free'); booted = true; tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame);
+  applyVideo(); addEventListener('resize', resize); await mark('ground', load('free')); clearInterval(watch); booted = true; tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame);
   places = new Places(scene, renderer, Q.reach, Q.detail, W.trees); places.loose = loose; traffic = new Traffic(scene, renderer, Q.cars, Q.detail);
   if (early.length < FLEET.length) loadFleet(renderer, FLEET.slice(2)).then(late => [D, loader, roller].forEach((v, i) => v.attach(late[i]))).then(refit).catch(console.warn);
   window.__game = { car, open, get loose() { return loose; }, get finds() { return finds; }, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };

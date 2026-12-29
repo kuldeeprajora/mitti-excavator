@@ -6,7 +6,21 @@ adb install game.apk
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell wm size 720x1280
 adb shell wm density 220
-adb shell am start -W -n com.kuldeeprajora.mitti/.MainActivity
+# Open the app from cold several times: it has to reach the menu every time, not just once.
+stuck=0
+for launch in 1 2 3 4 5 6; do
+  adb shell am force-stop com.kuldeeprajora.mitti
+  adb shell am start -W -n com.kuldeeprajora.mitti/.MainActivity >/dev/null
+  began=$SECONDS; menu=
+  while [ $((SECONDS-began)) -lt 75 ]; do
+    sleep 3
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || continue
+    if adb shell cat /sdcard/ui.xml | grep -q 'Stop the leak'; then menu=1; break; fi
+  done
+  if [ -n "$menu" ]; then echo "Launch $launch: menu after $((SECONDS-began)) s"
+  else echo "Launch $launch: STUCK"; stuck=$((stuck+1)); adb logcat -d | grep -a 'Still loading' | tail -1; fi
+done
+[ "$stuck" = 0 ] || { echo "$stuck of 6 launches never reached the menu"; exit 1; }
 touchbutton(){
   for i in {1..18}; do
     sleep 3
