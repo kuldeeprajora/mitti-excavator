@@ -9,7 +9,8 @@ export class Sky {
   constructor(renderer, scene, sun, hdr, q) {
     this.r = renderer; this.scene = scene; this.sun = sun; this.hour = 10; this.wet = 0; this.rain = 0; this.target = 0; this.pm = new THREE.PMREMGenerator(renderer); this.key = ''; this.flash = 0;
     const { width: w, height: h, data: d } = hdr.image; let b = 0, bi = 0; for (let i = 0; i < w * h; i++) { const l = d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]; if (l > b) { b = l; bi = i; } }
-    this.u0 = (bi % w + .5) / w; this.el0 = (.5 - ((bi / w | 0) + .5) / h) * Math.PI; for (let i = 0; i < w * h * 4; i++) d[i] = Math.min(9, d[i]); hdr.wrapS = THREE.RepeatWrapping; hdr.needsUpdate = true; this.hdr = hdr;
+    this.u0 = (bi % w + .5) / w; this.el0 = (.5 - ((bi / w | 0) + .5) / h) * Math.PI; for (let i = 0; i < w * h * 4; i++) d[i] = Math.min(9, d[i]); hdr.image.data = Uint16Array.from(d, THREE.DataUtils.toHalfFloat); hdr.type = THREE.HalfFloatType; // many phones cannot filter 32-bit float textures and show black
+    hdr.wrapS = THREE.RepeatWrapping; hdr.needsUpdate = true; this.hdr = hdr;
     this.want = Math.atan2(.62, -.55);
     this.rt = new THREE.WebGLRenderTarget(256, 128, { type: THREE.HalfFloatType, depthBuffer: false }); this.rt.texture.mapping = THREE.EquirectangularReflectionMapping; this.rt.texture.wrapS = THREE.RepeatWrapping;
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, uniforms: { ...U, hdr: { value: hdr }, ground: { value: C(.2, .155, .105) } }, vertexShader: 'varying vec2 vU;void main(){vU=uv;gl_Position=vec4(position.xy,0.,1.);}',

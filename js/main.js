@@ -170,7 +170,6 @@ function onSim({ data: d }) {
   if (d.dug) { if (d.dug.got > 0) M.moisture = (M.load*M.moisture+Math.max(d.dug.moist||0,d.dug.got*M.film.y))/(M.load+d.dug.got); M.load += d.dug.got; M.wat = Math.max(0, M.wat + d.water); M.digRate = Math.min(4, (M.digRate || 0) + (d.dug.got + d.dug.shoved) * 4); if (d.dug.firm > .02 && Math.random() < .4) sound.hit(Math.min(.5, d.dug.firm * 6), 60 + Math.random() * 40); }
   if (d.reset !== undefined) { M.reset(MISSIONS[mission].start); T.reset(MISSIONS[mission].truck || TRUCK0); const own = i => mission === 'free' && open?.state.owned.includes(i); D.reset(wins()>0||own(2),mission==='pad');
     loader.reset(wins()>=2||own(3));roller.reset(wins()>=3||own(4));car.reset({x:HOME[5][0],z:HOME[5][1],yaw:HOME[5][2]});car.root.visible=mission==='free';
-    $('#bDozer').textContent=tr('Dozer')+(D.unlocked?'':' 🔒');
     placeProps(1); resetDone && resetDone(); }
 }
 function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), loader:loader.cuts, loaderRoom:Math.max(0,2-loader.load),drum:roller.marks, digs: M.digs.concat(D.cuts), deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake, rain: sky.rain }; if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); if(D.moving>.02) m.track=(m.track||[]).concat(D.trackPts()); loader.cuts=[];roller.marks=[];D.cuts=[]; M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
@@ -182,7 +181,7 @@ function follow(V) {
 
 // Fits the upgraded machines that have been bought. Missions always use the standard ones.
 function refit() { return pro.set(mission === 'free' && open ? open.state.owned : [], D).then(showKeep); }
-function start(id) { if(wins()<(MISSIONS[id].requires||0))return Promise.resolve(); return load(id).then(refit).then(() => { mode = 'play'; if(MISSIONS[id].vehicle)use(MISSIONS[id].vehicle,true); paused = false; if (id === 'free') { sky.hour = open.state.hour ?? 10; const a = open.resume(); loose.resume(); use(a, true); arrived(); } document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; if (id !== 'free') { $('#mName').textContent = tr(MISSIONS[id].name); $('#brief').textContent = tr(MISSIONS[id].brief); $('#tip').textContent = tr(MISSIONS[id].tip); $('#prog').hidden = false; } $('#stat').hidden = $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
+function start(id) { if(wins()<(MISSIONS[id].requires||0))return Promise.resolve(); return load(id).then(refit).then(() => { mode = 'play'; if(MISSIONS[id].vehicle)use(MISSIONS[id].vehicle,true); paused = false; if (id === 'free') { sky.hour = open.state.hour ?? 10; const a = open.resume(); loose.resume(); use(a, true); arrived(); } document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; if (id !== 'free') { $('#mName').textContent = tr(MISSIONS[id].name); $('#brief').textContent = tr(MISSIONS[id].brief); $('#tip').textContent = tr(MISSIONS[id].tip); $('#prog').hidden = false; } $('#stat').hidden = $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); clearTimeout(start.t); start.t = setTimeout(() => $('#obj').classList.add('small'), 14000); hints(); $('#obj').classList.toggle('idle', id === 'free' && !open.job); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
 function arrived() { sm.init = false; treeAt = [1e6, 0]; foliageTimer = 0; shifting = 0; follow(current()); }
 function menu() { open.save(true); mode = 'menu'; paused = false; document.body.classList.remove('play'); $('#menu').hidden = false; $('#win').hidden = $('#pause').hidden = $('#help').hidden = true; renderCards(); }
 const objectives = {
@@ -215,10 +214,9 @@ function use(i,quiet){
   if(i>=2) {if(camMode===2)camMode=1;look.oy=2.64;look.op=.42;look.dist=10;}
   if(mission!=='free')$('#tip').textContent=tr(i===2?'Lower the blade to skim the surface, then drive forward to push soil.':MISSIONS[mission].tip);
   $('#bSwitch').textContent=tr(i?'Excavator':'Truck');
-  $('#bDozer').textContent=i===2?tr('Truck'):tr('Dozer')+(D.unlocked?'':' 🔒');
   $('#stickR .t.tr').textContent=tr(i===3?'Lift':i===4?'':i===2?'Blade up':'Bed up');
   $('#stickR .b.tr').textContent=tr(i===3?'Lower':i===4?'':i===2?'Blade down':'Bed down');
-  $('#btns').classList.toggle('open',mission==='free');showKeep();
+  showKeep();hints();
   if(!quiet) toast(['Excavator','Dump truck','Bulldozer','Wheel loader','Road roller','Pickup'][i]);
 }
 function showFleet(){
@@ -235,6 +233,10 @@ function buyPro(i){
 }
 // Level hold on the upgraded excavator and bulldozer.
 function keepLevel(){const v=current();if(!v.pro||active>2||active===1)return;v.keep=v.keep==null&&v.tip?v.tip[1]:null;showKeep();toast(v.keep==null?'Level hold off':'Level hold on. The edge stays at this height');}
+// Only buttons that do something right now are on screen. One switch button is enough: Fleet once there is a choice.
+function dock(){const fleet=loader.unlocked||mission==='free',b=$('#bDozer'),t=tr(fleet?'Fleet':active===2?'Truck':'Dozer');$('#bSwitch').hidden=fleet;$('#obj').classList.toggle('empty',active!==2&&M.load<.05&&T.load<.05&&loader.load<.05);b.hidden=!fleet&&!D.unlocked;if(b.textContent!==t)b.textContent=t;}
+// Key hints and stick labels show for a while, then leave the view clear. They return with a new machine.
+function hints(){document.body.classList.remove('calm');clearTimeout(hints.t);hints.t=setTimeout(()=>document.body.classList.add('calm'),16000);}
 function showKeep(){const v=current(),b=$('#bKeep');if(!b||!v)return;b.hidden=!v.pro||active===1;b.setAttribute('aria-pressed',v.keep!=null);}
 function pickFleet(i){
   const v=[M,T,D,loader,roller,car][i];
@@ -271,6 +273,7 @@ window.__back = () => {
 };
 let fovAdd = 0; const toggleMute = () => { sound.mute(!sound.muted); store.set('mute', sound.muted); $('#bSound').setAttribute('aria-pressed', !sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); };
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle)pickFleet(+b.dataset.vehicle); if(b.dataset.pro)buyPro(+b.dataset.pro); if(b.id==='bKeep')keepLevel(); if (b.dataset.m === 'story') start('free').then(() => { $('#help').hidden = true; open.begin(); }); else if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(mission!=='free'&&wins()<2)use(active===2?1:2);else showFleet(); break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': if (mission === 'free') { if (b.dataset.sure) open.wipe(); else { b.dataset.sure = 1; b.textContent = tr('Tap again to erase the world'); } break; } case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
+$('#obj').onclick = () => $('#obj').classList.toggle('small');
 $('#lake').oninput = e => { lake = +e.target.value; $('#lakeV').textContent = lake.toFixed(1) + ' m'; };
 function fields(q) {
   $('#shadows').value=q.shadow;
@@ -381,7 +384,7 @@ function tickGame(dt) {
     trails.update(M,T,D,loader);
     if (falling.length) { for (const t of falling) { t.fall = Math.min(1.52, t.fall + dt * (.15 + t.fall * 1.6)); if (t.fall >= 1.52) t.gone = (t.gone || 0) + dt; } falling = falling.filter(t => (t.gone || 0) < .5); W.trees.write(); }
     places?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), Math.min(1, Math.max(0, (sky.dark - .3) * 2.2)), current()); if (mission === 'free') traffic?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), [M,T,D,loader,roller,car].filter(v => v.unlocked !== false), d => d < 60 && sound.horn(1 - d / 60)); if (on && mission === 'free') { open.update(dt, metrics); finds.update(dt); }
-    if((loader.unlocked||mission==='free') && $('#bDozer').textContent!==tr('Fleet'))$('#bDozer').textContent=tr('Fleet');
+    dock();
     foliageTimer -= dt;
     if (foliageTimer <= 0) { refreshFerns?.(M, cam.position); foliageTimer = .25; }
     follow(current()); AIM[active].yaw = current().yaw + (active ? 0 : M.swing); sky.update(dt, mode === 'play' && mission === 'free', current(), AIM[active]); if (Math.hypot(cam.position.x - treeAt[0], cam.position.z - treeAt[1]) > 7 || W.trees.changed) { W.trees.changed = false; treeAt = [cam.position.x, cam.position.z]; W.trees.refresh(...treeAt); }
@@ -391,7 +394,7 @@ function tickGame(dt) {
       const prize=!loader.unlocked && wins()>=2?'Wheel loader':!roller.unlocked && wins()>=3?'Road roller':'';
       if(wins()>=2 && !loader.unlocked)loader.reset(true);
       if(wins()>=3 && !roller.unlocked)roller.reset(true);
-      if(unlockedNow){D.reset(true);$('#bDozer').textContent=tr('Dozer');}
+      if(unlockedNow)D.reset(true);
       $('#winT').textContent = tr(MISSIONS[mission].name); $('#winS').textContent = tr('Finished in {0}. Best {1}.',fmt(played),fmt(d[mission]))+(unlockedNow?tr(' Bulldozer unlocked. Press B or tap Dozer.'):prize?tr(' {0} unlocked in Fleet.',tr(prize)):''); $('#win').hidden = false; } }
     if (M_.stuck && (stuckT += dt) > .8) { toast(M_.depth > .9 ? 'Too deep to drive further' : 'The way is blocked. Turn, or level the ground first'); stuckT = -4; } else if (!M_.stuck) stuckT = Math.min(0, stuckT + dt); }
   const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, active ? { ...current(), digging: Math.max(D.digging,M.digging), spilling: Math.max(T.spilling, M.spilling) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play');
