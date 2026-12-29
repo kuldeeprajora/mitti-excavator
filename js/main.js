@@ -22,7 +22,8 @@ import { N, HALF, LAKE, GAP, POND, PAD, HAUL, DRAIN, STOCK, LANE, DX, baseHeight
 import { U, buildWorld, loadTextures, dataTextures } from './world.js';
 import { Pipeline } from './render.js';
 import { Machine, dressMaterials, LIM } from './machine.js';
-import { Truck, TRUCK_CAP } from './truck.js';
+import { Truck } from './truck.js';
+import { Pro, PRO } from './pro.js';
 import { FX } from './fx.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
@@ -62,7 +63,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.val
 const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store.get('mute', false);
 function fail(t) { $('#load p').textContent = tr(t); $('#load').classList.add('err'); }
 
-let car, places, traffic, open, sky, shifting = 0, loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
+let pro, car, places, traffic, open, sky, shifting = 0, loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
 let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], looseProps = null, loose = null, finds = null, moved = 0;
 const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32, fd: 8.5, idle: 0 }, sm = { yaw: -.1, pitch: -.2, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), init: false };
 
@@ -79,7 +80,7 @@ async function boot() {
   const [fleet, tx, gltf, hdr] = await Promise.all([loadFleet(renderer, early),loadTextures(tick), new GLTFLoader().loadAsync('assets/models.glb').then(g => (tick(), g)), new HDRLoader().setDataType(THREE.FloatType).loadAsync('assets/sky.hdr').then(h => (tick(), h)), loadFar().then(tick)]);
   tick();
   sky = new Sky(renderer, scene, sun, hdr, Q); W = buildWorld(scene, tx, Q); const mats = dressMaterials(gltf.scene, tx), parts = {}; for (const o of [...gltf.scene.children]) { parts[o.name] = o; o.position.set(0, 0, 0); }
-  buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); D = new Dozer(scene,fleet[2]||placeholder(),M); loader=new YardMachine(scene,fleet[3]||placeholder(),M); roller=new YardMachine(scene,fleet[4]||placeholder(),M,true); car=new Car(scene,M,renderer,Q.detail); fleetView = installFleet(fleet,M,T,parts); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => Math.max(T.obst(x,y,z),D.obst(x,y,z),loader.obst(x,y,z),roller.obst(x,y,z)); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
+  buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); D = new Dozer(scene,fleet[2]||placeholder(),M); loader=new YardMachine(scene,fleet[3]||placeholder(),M); roller=new YardMachine(scene,fleet[4]||placeholder(),M,true); car=new Car(scene,M,renderer,Q.detail); fleetView = installFleet(fleet,M,T,parts); pro = new Pro(parts, tx, M, T); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => Math.max(T.obst(x,y,z),D.obst(x,y,z),loader.obst(x,y,z),roller.obst(x,y,z)); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
   const kd=[-1.7,0,1.65,2.35];
   bm.push((...args)=>D.unlocked && clash(M,km,D,kd,3.08)(...args));
   bt.push((...args)=>D.unlocked && clash(T,kt,D,kd,2.93)(...args));
@@ -129,7 +130,7 @@ async function boot() {
   worker.onmessage = onSim;
   applyVideo(); addEventListener('resize', resize); await load('free'); booted = true; tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame);
   places = new Places(scene, renderer, Q.reach, Q.detail, W.trees); places.loose = loose; traffic = new Traffic(scene, renderer, Q.cars, Q.detail);
-  if (early.length < FLEET.length) loadFleet(renderer, FLEET.slice(2)).then(late => [D, loader, roller].forEach((v, i) => v.attach(late[i]))).catch(console.warn);
+  if (early.length < FLEET.length) loadFleet(renderer, FLEET.slice(2)).then(late => [D, loader, roller].forEach((v, i) => v.attach(late[i]))).then(refit).catch(console.warn);
   window.__game = { car, open, get loose() { return loose; }, get finds() { return finds; }, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
 }
 let fixed = false; const stats = { fps: 0 };
@@ -179,7 +180,9 @@ function follow(V) {
   const o = [Math.round(x / STEP) * STEP, Math.round(z / STEP) * STEP]; if (o[0] === ORG.x && o[1] === ORG.z) return; shifting = performance.now(); worker.postMessage({ type: 'move', org: o });
 }
 
-function start(id) { if(wins()<(MISSIONS[id].requires||0))return Promise.resolve(); return load(id).then(() => { mode = 'play'; if(MISSIONS[id].vehicle)use(MISSIONS[id].vehicle,true); paused = false; if (id === 'free') { sky.hour = open.state.hour ?? 10; const a = open.resume(); loose.resume(); use(a, true); arrived(); } document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; if (id !== 'free') { $('#mName').textContent = tr(MISSIONS[id].name); $('#brief').textContent = tr(MISSIONS[id].brief); $('#tip').textContent = tr(MISSIONS[id].tip); $('#prog').hidden = false; } $('#stat').hidden = $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
+// Fits the upgraded machines that have been bought. Missions always use the standard ones.
+function refit() { return pro.set(mission === 'free' && open ? open.state.owned : [], D).then(showKeep); }
+function start(id) { if(wins()<(MISSIONS[id].requires||0))return Promise.resolve(); return load(id).then(refit).then(() => { mode = 'play'; if(MISSIONS[id].vehicle)use(MISSIONS[id].vehicle,true); paused = false; if (id === 'free') { sky.hour = open.state.hour ?? 10; const a = open.resume(); loose.resume(); use(a, true); arrived(); } document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; if (id !== 'free') { $('#mName').textContent = tr(MISSIONS[id].name); $('#brief').textContent = tr(MISSIONS[id].brief); $('#tip').textContent = tr(MISSIONS[id].tip); $('#prog').hidden = false; } $('#stat').hidden = $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
 function arrived() { sm.init = false; treeAt = [1e6, 0]; foliageTimer = 0; shifting = 0; follow(current()); }
 function menu() { open.save(true); mode = 'menu'; paused = false; document.body.classList.remove('play'); $('#menu').hidden = false; $('#win').hidden = $('#pause').hidden = $('#help').hidden = true; renderCards(); }
 const objectives = {
@@ -215,13 +218,24 @@ function use(i,quiet){
   $('#bDozer').textContent=i===2?tr('Truck'):tr('Dozer')+(D.unlocked?'':' 🔒');
   $('#stickR .t.tr').textContent=tr(i===3?'Lift':i===4?'':i===2?'Blade up':'Bed up');
   $('#stickR .b.tr').textContent=tr(i===3?'Lower':i===4?'':i===2?'Blade down':'Bed down');
-  $('#btns').classList.toggle('open',mission==='free');
+  $('#btns').classList.toggle('open',mission==='free');showKeep();
   if(!quiet) toast(['Excavator','Dump truck','Bulldozer','Wheel loader','Road roller','Pickup'][i]);
 }
 function showFleet(){
   document.querySelectorAll('#fleetMenu [data-vehicle]').forEach(b=>{const i=+b.dataset.vehicle,v=[M,T,D,loader,roller,car][i],need=i-1,free=mission==='free';b.hidden=i===5&&!free;b.classList.toggle('ghost',i!==active);b.querySelector('span').textContent=i===active?tr('Driving now'):v.unlocked===false?(free?tr(need>1?'Buy for {0} or finish {1} missions':'Buy for {0} or finish 1 mission',rs(PRICE[i]),need):tr(need>1?'Finish {0} missions':'Finish 1 mission',need)):'';});
+  document.querySelectorAll('#fleetMenu [data-pro]').forEach(b=>{const q=PRO[b.dataset.pro],got=mission==='free'&&open.state.owned.includes(q.id);b.hidden=mission!=='free';b.classList.add('ghost');b.querySelector('span').textContent=got?tr('Yours'):tr('Buy for {0}',rs(q.price))+'. '+tr(q.about);});
   $('#fleetMoney').textContent=mission==='free'?tr('You have {0}',rs(open.state.coins)):'';$('#fleetMenu').hidden=false;
 }
+function buyPro(i){
+  const q=PRO[i],v=[M,T,D][i];
+  if(open.state.owned.includes(q.id)){$('#fleetMenu').hidden=true;if(i!==active)use(i);return;}
+  if(v.unlocked===false){toast('Get the standard bulldozer first');return;}
+  if(!open.buy(0,q.price,q.id))return;
+  refit().then(()=>{$('#fleetMenu').hidden=true;if(i!==active)use(i,true);sound.chime();toast(tr('{0} is yours',tr(q.name)));});
+}
+// Level hold on the upgraded excavator and bulldozer.
+function keepLevel(){const v=current();if(!v.pro||active>2||active===1)return;v.keep=v.keep==null&&v.tip?v.tip[1]:null;showKeep();toast(v.keep==null?'Level hold off':'Level hold on. The edge stays at this height');}
+function showKeep(){const v=current(),b=$('#bKeep');if(!b||!v)return;b.hidden=!v.pro||active===1;b.setAttribute('aria-pressed',v.keep!=null);}
 function pickFleet(i){
   const v=[M,T,D,loader,roller,car][i];
   if(v.unlocked===false){if(mission!=='free'||!open.buy(i)){if(mission!=='free')use(i);return;}v.unlocked=true;open.travel({x:current().x,z:current().z,name:'Delivered'},[v]);}
@@ -242,7 +256,7 @@ function onInput(t, a, b) {
   if(paused && a!=='Escape') return;
   if (t === 'look') { const k = .0042; look.idle = 0; if (mode !== 'play') return; if (camMode === 0) { look.yaw = cl(look.yaw - a * k, -2.6, 2.6); look.pitch = cl(look.pitch - b * k, -.9, .8); } else if (camMode === 1) { look.oy -= a * k; look.op = cl(look.op + b * k, -.05, 1.4); } else { look.fy -= a * k; look.fp = cl(look.fp + b * k, .02, 1.4); } }
   else if (t === 'zoom') { if (camMode === 1) look.dist = cl(look.dist + a * 1.5, 6, 32); else if (camMode === 2) look.fd = cl(look.fd + a * 1.5, 3, 24); else fovAdd = cl(fovAdd + a * 6, -28, 16); }
-  else if (t === 'key' && mode === 'play') { if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if(a==='Digit4')use(3); else if(a==='Digit5')use(4); else if(a==='Digit6')use(active===5?0:5); else if(a==='KeyN')open.open(); else if(a==='KeyB') use(active===2?0:2); else if (a === 'KeyT') use(active?0:1); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') { if (mission === 'free') recover(); else start(mission); } else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
+  else if (t === 'key' && mode === 'play') { if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if(a==='Digit4')use(3); else if(a==='Digit5')use(4); else if(a==='Digit6')use(active===5?0:5); else if(a==='KeyN')open.open(); else if(a==='KeyG')keepLevel(); else if(a==='KeyB') use(active===2?0:2); else if (a === 'KeyT') use(active?0:1); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') { if (mission === 'free') recover(); else start(mission); } else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
 }
 // Android back button: close what is open, then pause, then the mission list. False leaves the app.
 window.__back = () => {
@@ -256,7 +270,7 @@ window.__back = () => {
   return true;
 };
 let fovAdd = 0; const toggleMute = () => { sound.mute(!sound.muted); store.set('mute', sound.muted); $('#bSound').setAttribute('aria-pressed', !sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); };
-document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle)pickFleet(+b.dataset.vehicle); if (b.dataset.m === 'story') start('free').then(() => { $('#help').hidden = true; open.begin(); }); else if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(mission!=='free'&&wins()<2)use(active===2?1:2);else showFleet(); break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': if (mission === 'free') { if (b.dataset.sure) open.wipe(); else { b.dataset.sure = 1; b.textContent = tr('Tap again to erase the world'); } break; } case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle)pickFleet(+b.dataset.vehicle); if(b.dataset.pro)buyPro(+b.dataset.pro); if(b.id==='bKeep')keepLevel(); if (b.dataset.m === 'story') start('free').then(() => { $('#help').hidden = true; open.begin(); }); else if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(mission!=='free'&&wins()<2)use(active===2?1:2);else showFleet(); break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': if (mission === 'free') { if (b.dataset.sure) open.wipe(); else { b.dataset.sure = 1; b.textContent = tr('Tap again to erase the world'); } break; } case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
 $('#lake').oninput = e => { lake = +e.target.value; $('#lakeV').textContent = lake.toFixed(1) + ' m'; };
 function fields(q) {
   $('#shadows').value=q.shadow;
@@ -342,7 +356,7 @@ function camera(dt) {
     cam.projectionMatrix.elements[9] = -lift;
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
-  cam.updateMatrixWorld(); for (const v of [D, loader, roller, car]) v.inside(inside && V === v); fleetView(inside && !active,inside && active===1);
+  cam.updateMatrixWorld(); for (const v of [D, loader, roller, car]) v.inside(inside && V === v); fleetView(inside && !active,inside && active===1); pro.view(inside && !active, inside && active === 1);
 }
 
 /* ------------------------------------------------------- cab instruments */
@@ -372,7 +386,7 @@ function tickGame(dt) {
     if (foliageTimer <= 0) { refreshFerns?.(M, cam.position); foliageTimer = .25; }
     follow(current()); AIM[active].yaw = current().yaw + (active ? 0 : M.swing); sky.update(dt, mode === 'play' && mission === 'free', current(), AIM[active]); if (Math.hypot(cam.position.x - treeAt[0], cam.position.z - treeAt[1]) > 7 || W.trees.changed) { W.trees.changed = false; treeAt = [cam.position.x, cam.position.z]; W.trees.refresh(...treeAt); }
     fx.update(dt, (x, z, c) => M.h(x, z, c), buf.T0, buf.T1, cam, M.tip, Q); loose.update(dt, (x, z, c) => M.h(x, z, c)); placeProps(dt); pump(dt); }
-    if (on) { played += dt; $('#load2').textContent = active===5 ? tr('Pickup') : active===3 ? tr('Loader {0} / 2 m³',loader.load.toFixed(2)) : active===4 ? tr('Roller {0} km/h',Math.abs(roller.speed*3.6).toFixed(1)) : active===2 ? tr('Blade {0} cm · {1} km/h',(D.lift*100).toFixed(0),Math.abs(D.speed*3.6).toFixed(1)) : active ? tr('Truck {0} / {1} m³',T.load.toFixed(1),TRUCK_CAP) + ((mission === 'haul' || T.zone) && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - (T.zone || HAUL).x, T.tip[2] - (T.zone || HAUL).z); return d < (T.zone || HAUL).r ? tr('. Tip here') : tr('. Rear is {0} m from the marked area',d.toFixed(0)); })() : '') : tr('Bucket {0} m³, truck {1} m³',M.load.toFixed(1),T.load.toFixed(1)); const M_ = current(); const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); }
+    if (on) { played += dt; $('#load2').textContent = active===5 ? tr('Pickup') : active===3 ? tr('Loader {0} / 2 m³',loader.load.toFixed(2)) : active===4 ? tr('Roller {0} km/h',Math.abs(roller.speed*3.6).toFixed(1)) : active===2 ? tr('Blade {0} cm · {1} km/h',(D.lift*100).toFixed(0),Math.abs(D.speed*3.6).toFixed(1)) : active ? tr('Truck {0} / {1} m³',T.load.toFixed(1),T.cap) + ((mission === 'haul' || T.zone) && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - (T.zone || HAUL).x, T.tip[2] - (T.zone || HAUL).z); return d < (T.zone || HAUL).r ? tr('. Tip here') : tr('. Rear is {0} m from the marked area',d.toFixed(0)); })() : '') : tr('Bucket {0} m³, truck {1} m³',M.load.toFixed(1),T.load.toFixed(1)); const M_ = current(); const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); }
       const unlockedNow=!D.unlocked;
       const prize=!loader.unlocked && wins()>=2?'Wheel loader':!roller.unlocked && wins()>=3?'Road roller':'';
       if(wins()>=2 && !loader.unlocked)loader.reset(true);

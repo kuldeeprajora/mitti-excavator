@@ -7,7 +7,7 @@ import { FAR, FS } from './far.js';
 import { U } from './world.js';
 import { STORY } from './story.js';
 import { KINDS, SHOP, zone } from './finds.js';
-const $ = s => document.querySelector(s), rs = n => '◆ ' + Math.floor(n + 1e-6).toLocaleString('en-US'), cl = (x, a, b) => Math.max(a, Math.min(b, x));
+const $ = s => document.querySelector(s), rs = n => '◆ ' + Math.floor(n + 1e-6).toLocaleString('en-US') + ' Pana', cl = (x, a, b) => Math.max(a, Math.min(b, x));
 const box = (x, z, w, l) => ({ x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, x, z });
 // need: share of the area (or m³) that finishes the job. deep: metres below the surrounding ground.
 export const JOBS = [
@@ -129,11 +129,14 @@ export class Open {
   }
   // How close the bucket is to what lies in the soil. Once the ground above it is gone, the real thing is there.
   search(j) {
-    const g = this.g, t = g.M.tip, y0 = baseHeight(j.hx, j.hz, false) - j.depth; if (!t) return 0;
-    if (!this.box && g.M.h(j.hx, j.hz) < y0 + .2) { this.box = g.finds.add(j.find, j.hx, y0, j.hz, new THREE.Quaternion().setFromEuler(new THREE.Euler(.12, 2.1, -.16)), { story: 1 }); this.box.e.gy = g.M.h(j.hx, j.hz); g.sound.chime(); g.toast('There it is. Lift it out with the bucket'); }
-    if (this.box) return g.finds.held(this.box) || g.finds.loaded(this.box) ? 1 : .95; return .9 * cl(1 - Math.hypot(t[0] - j.hx, (t[1] - y0) * .8, t[2] - j.hz) / 8, 0, 1);
+    const g = this.g, t = g.M.tip, tops = this.state.tops ||= {}; if (!t) return 0;
+    // The box lies at a fixed depth below the ground as it was on arrival, spoil heaps included.
+    if (tops[j.id] === undefined && Math.hypot(g.M.x - j.hx, g.M.z - j.hz) < 30) tops[j.id] = +g.M.h(j.hx, j.hz).toFixed(2);
+    const y0 = (tops[j.id] ?? baseHeight(j.hx, j.hz, false)) - j.depth;
+    if (!this.box && g.M.h(j.hx, j.hz) < y0 + .34) { this.box = g.finds.add(j.find, j.hx, y0, j.hz, new THREE.Quaternion().setFromEuler(new THREE.Euler(.12, 2.1, -.16)), { story: 1 }); this.box.e.gy = g.M.h(j.hx, j.hz); g.sound.chime(); g.toast('There it is. Lift it out with the bucket'); }
+    if (this.box) return g.finds.held(this.box) || g.finds.loaded(this.box) ? 1 : .95; return .94 * cl(1 - Math.hypot(t[0] - j.hx, t[2] - j.hz) / 9 - Math.max(0, t[1] - y0) * .06, 0, 1);
   }
-  buy(i) { const s = this.state, p = PRICE[i]; if (s.coins < p) { this.g.toast(tr('You need {0}. Finish contracts to earn it', rs(p))); return false; } s.coins -= p; s.owned.push(i); this.save(); return true; }
+  buy(i, cost, name) { const s = this.state, p = cost || PRICE[i]; if (s.coins < p) { this.g.toast(tr('You need {0}. Finish contracts to earn it', rs(p))); return false; } s.coins -= p; s.owned.push(name || i); this.save(); return true; }
   /* ------------------------------------------------------------------ save */
   save(ground) { if (!this.on || !this.live) return; const g = this.g, s = this.state; s.hour = g.sky.hour; s.at = g.fleet().map(v => [+v.x.toFixed(2), +v.z.toFixed(2), +v.yaw.toFixed(3), +(v.fuel ?? 1).toFixed(3)]); s.act = g.fleet().indexOf(g.current()); s.job = this.job?.id || null; s.finds = g.finds.save(); g.store.set('open', s); if (ground) g.worker.postMessage({ type: 'dump', id: 1 }); }
   dumped(list) { idb('readwrite', o => o.put(list, 'edits')).catch(e => console.warn('save', e)); }

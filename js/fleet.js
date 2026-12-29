@@ -76,6 +76,7 @@ export function installFleet([excavator,truck], M,T,P) {
   const old = [P.truck,P.truckglass,T.swG,T.cb,T.cr,...T.wheels];
   const box = [];
   P.bed.traverse(o=>{ if(o.isMesh && o!==T.fill && o!==T.lumps) box.push(o); });
+  T.boxOld=box;
   truck.scale.set(.94,.87,.82);
   truck.position.x=.10;
   T.root.add(truck);

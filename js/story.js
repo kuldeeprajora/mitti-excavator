@@ -2,7 +2,7 @@
 const box = (x, z, w, l) => ({ x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, x, z });
 // open: read before the chapter, close: read after it. hx, hz, depth: where something really lies in the soil.
 export const STORY = [
-  { id: 'story1', name: 'The letter', who: 'Dam site', kind: 'find', find: 'box', ...box(-24, 30, 6, 6), hx: -22.6, hz: 28.9, depth: .85, need: 1, pay: 80, use: 'Excavator',
+  { id: 'story1', name: 'The letter', who: 'Dam site', kind: 'find', find: 'box', ...box(-24, 30, 6, 6), hx: -22.6, hz: 28.9, depth: .7, need: 1, pay: 80, use: 'Excavator',
     text: 'Dig up the tin box Harilal buried inside the marked square. The signal grows as the bucket gets closer.',
     open: ['Your grandfather Harilal left you one thing: his old yellow excavator. He dug the dam above Rampur, and he promised the village a tank that would hold the monsoon, so the wells would never run dry again.', 'Savitri, the head of the village, kept his last letter. It says: "Look where I parked on the last evening, by the dam. Dig an arm deep."'],
     close: ['Inside the box is a map in his handwriting. "Rana wants the tank for its sand," it says. "I cut my bronze plan in two and hid the halves. Whoever finds both can finish my work."'] },
@@ -10,7 +10,7 @@ export const STORY = [
     text: 'Raise the river bank beside the bridge. Tip 8 m³ of soil inside the marked circle.',
     open: ['Before Rampur helps you, it wants to see you work. The bank by the bridge is low, and last year the river came over it.', '"Your grandfather finished what he started," Savitri says. "Do you?"'],
     close: ['The bank holds. An old quarry worker walks up to your machine. "Harilal came to the pit one night with something wrapped in cloth," he says. "He left without it."'] },
-  { id: 'story3', name: 'The first half', who: 'Quarry', kind: 'find', find: 'plate', ...box(40, -345, 7, 7), hx: 41.7, hz: -346.4, depth: 1.05, need: 1, pay: 160, use: 'Excavator',
+  { id: 'story3', name: 'The first half', who: 'Quarry', kind: 'find', find: 'plate', ...box(40, -345, 7, 7), hx: 41.7, hz: -346.4, depth: .85, need: 1, pay: 160, use: 'Excavator',
     text: 'Search the marked square on the quarry floor and dig out the first half of the bronze plan.',
     open: ['The map has a cross on the quarry floor. The ground there is packed hard, so take it off in layers.'],
     close: ['The bronze shows a round tank near the river, and the words "for Rampur". The edge is cut clean through, just where the water should come in.'] },
@@ -18,7 +18,7 @@ export const STORY = [
     text: 'Dig the marked trench 1 m deep, so the village can lay a pipe from its last good well.',
     open: ['Two of the wells in Rampur have run dry. The last good one needs a pipe to the houses, and it needs it today.', 'Vikram Rana has already offered Savitri money for the empty tank.'],
     close: ['Water runs in the village again, but not for long. "Rana says your grandfather never had permission," Savitri tells you. "Bring me proof before the rain, or I have to sign."'] },
-  { id: 'story5', name: 'The second half', who: 'Lake camp', kind: 'find', find: 'plate', ...box(288, 284, 7, 7), hx: 286.2, hz: 285.6, depth: .95, need: 1, pay: 240, use: 'Excavator',
+  { id: 'story5', name: 'The second half', who: 'Lake camp', kind: 'find', find: 'plate', ...box(288, 284, 7, 7), hx: 286.2, hz: 285.6, depth: .8, need: 1, pay: 240, use: 'Excavator',
     text: 'Harilal used to fish at the lake camp. Search the marked square for the other half of the plan.',
     open: ['On the back of the map is a small drawing of a boat and a jetty. Harilal spent every free Sunday at the lake camp.'],
     close: ['The two halves fit. Across the cut runs the seal of Rampur village, and the date. He had permission all along.', 'Savitri puts the plan on the table in front of Rana. He leaves without a word.'] },

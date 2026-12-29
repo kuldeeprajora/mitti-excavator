@@ -16,8 +16,13 @@ A browser game with an excavator, a dump truck, a pickup, a bulldozer, a wheel l
 ## Open world
 
 - A 1.1 × 1.1 km land with a village, farms, a quarry, a lake, a river with a bridge, a fuel station, a machine depot and roads with traffic. You can dig anywhere in the drivable area, and what you dig stays.
-- Contracts on the map pay money: a house foundation, stone for the school, a plot to level, a farm pond, a road repair and a water line trench, then repeating soil orders.
-- Money buys the bulldozer, wheel loader and road roller. Machines burn fuel; fill up at the fuel station.
+- **Story mode**, The Water Promise: seven chapters with an ending. It runs inside the open world, you can leave it at any time, and the world stays yours after the end. The full story is in [STORY.md](STORY.md).
+- **Rare finds**: digging untouched ground sometimes uncovers an old pot, a bronze lamp, a fossil, a gold nugget or a meteorite. The chance is about 2 in 100 full buckets, higher in the quarry and by the river, lower in farm fields. Lift the find out and carry it to the curio shop.
+- The currency is the **Pana** (◆), named after an ancient Indian silver coin. It exists only in the game.
+- Pana also buys land: farms and businesses pay you every midnight, and on empty land rare finds are twice as likely.
+- **Pro machines** have their own models and really work better. The MX 300 Pro excavator moves 30 % faster and stops sooner, the BT 14 Pro truck carries 12 m³ and grips better, and the D7 Pro bulldozer pushes faster. Level hold (G) keeps the bucket or blade at one height.
+- Contracts on the map pay Pana: a house foundation, stone for the school, a plot to level, a farm pond, a road repair and a water line trench, then repeating soil orders.
+- Pana buys the bulldozer, wheel loader and road roller. Machines burn fuel; fill up at the fuel station.
 - Day turns to night, it can rain, and heavy machines push trees over.
 - Fences break into their poles, posts and lamps fall, and boulders, bales, cones and pipes can be pushed, lifted in the bucket and carried in the truck. A light pickup stops at a utility pole. Cows and workers step out of the way.
 - The map (N, or tap the small map) shows jobs and places and has fast travel. Progress and digging save on the device. **Start the world again** in the pause menu erases them.
@@ -60,6 +65,12 @@ python3 -m http.server 8000
 ```
 
 Then open http://localhost:8000. Checks: `node tools/test_sim.mjs` and `node tools/test_missions.mjs`, and `node tools/test_world.mjs` for the contracts.
+
+The Pro machines are built by `tools/build_pro.py`:
+
+```bash
+Blender -b --factory-startup -P tools/build_pro.py -- "$PWD/assets"
+```
 
 ## Credits
 

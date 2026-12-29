@@ -20,7 +20,7 @@ export class Dozer {
     this.seated=false;
     this.root.add(model);
     this.blade=model.getObjectByName('blade');
-    this.rams=model.waiting?[]:['L','R'].map(side=>piston(model,'blade_ram_'+side));
+    this.rams=model.waiting||model.isPro?[]:['L','R'].map(side=>piston(model,'blade_ram_'+side));
   }
   // The tinted glass is opaque enough to hide the view from the seat.
   inside(on) {
@@ -64,12 +64,19 @@ export class Dozer {
     const h=(f,l)=>this.ground.h(...this.point(f,l));
     const prev=this.edge(), oldYaw=this.yaw;
     const resistance=clamp(h(2.7,0)-this.tip[1],0,1);
-    this.lift=clamp(this.lift+input.lift*dt*.65,-.18,1.05);
+    const up=this.pro?1.35:1;
+    let move=input.lift*.65*up;
+    if(this.keep!=null){
+      if(abs(input.lift)>.05)this.keep=this.tip[1];
+      else move=clamp((this.keep-this.tip[1])*9,-1.1,1.1);
+    }
+    this.lift=clamp(this.lift+move*dt,-.18,1.05);
     this.depth=this.ground.h(this.x,this.z,3);
-    const target=input.f*(input.f>0?2.5/(1+2.4*resistance):1.85)/(1+this.depth);
+    const target=input.f*(input.f>0?2.5/(1+(this.pro?1.6:2.4)*resistance):1.85)*up/(1+this.depth);
     this.speed+=clamp(target-this.speed,-dt*2.8,dt*2.8);
     const [nx,nz]=this.point(this.speed*dt,0);
-    this.yaw-=input.t*.66*dt;
+    this.yaw-=input.t*.66*up*dt;
+    this.turn=input.t*.66*up;
     this.stuck=max(abs(nx),abs(nz))>BOUND || this.ground.h(nx,nz,3)>1.25 ||
       (abs(this.speed*dt)>1e-5 && blocked(this,nx,nz,Math.sign(this.speed),this.limits)) ||
       this.bump(nx,nz,this.x,this.z,oldYaw);
@@ -82,8 +89,11 @@ export class Dozer {
     this.roll+=(Math.atan((bl+fl-br-fr)/4)-this.roll)*k;
     this.root.position.set(this.x,this.y,this.z);
     this.root.rotation.set(this.roll,this.yaw,this.pitch,'YZX');
-    this.blade.rotation.x=-Math.asin((this.lift-.07)/2.6);
-    for(const update of this.rams) update();
+    if(this.model.pose) this.model.pose(this,dt);
+    else {
+      this.blade.rotation.x=-Math.asin((this.lift-.07)/2.6);
+      for(const update of this.rams) update();
+    }
     const curr=this.edge();
     this.tip=curr.a.map((v,i)=>(v+curr.b[i])/2);
     if(this.speed>.03 && this.lift<.95)

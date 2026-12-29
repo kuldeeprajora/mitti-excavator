@@ -13,7 +13,7 @@ const rot = (a, x, y) => [x * cos(a) - y * sin(a), x * sin(a) + y * cos(a)];
 const area = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return abs(s) / 2; };
 const clip = (p, ux, uy, c) => { const o = [], cut = []; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], da = a[0] * ux + a[1] * uy - c, db = b[0] * ux + b[1] * uy - c; if (da <= 0) o.push(a); if ((da < 0) !== (db < 0)) { const t = da / (da - db), q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; o.push(q); cut.push(q); } } return { poly: o, cut }; };
 
-const DIRT = { paint: .42, worn: .5, steel: .45, dark: .35, track: .85, trim: .06, grey: .08, concrete: 0 };
+const DIRT = { paint: .42, worn: .5, steel: .45, dark: .35, track: .85, trim: .06, shell: .34, grey: .08, concrete: 0 };
 export function dressMaterials(root, tx) {
   const done = {};
   root.traverse(o => { if (!o.isMesh) return; const s = o.material, n = s.name; o.castShadow = o.receiveShadow = true;
@@ -30,8 +30,8 @@ export function dressMaterials(root, tx) {
 }
 
 // Keep the coating on the bucket only. Paint and steel are shared with the boom.
-function coatBucket(bucket) {
-  const film = { value: new THREE.Vector2() };
+function coatBucket(bucket, wet) {
+  const film = { value: wet || new THREE.Vector2() };
   bucket.traverse(o => {
     if (!o.isMesh || !DIRT[o.material.name]) return;
     const base = o.material, mat = o.material = base.clone();
@@ -58,6 +58,7 @@ function coatBucket(bucket) {
 }
 
 export class Machine {
+  coat(bucket) { coatBucket(bucket, this.film); }
   constructor(scene, parts, tx) {
     this.film = coatBucket(parts.bucket); this.parts = parts; const g = () => new THREE.Group(); this.root = g(); this.root.rotation.order = 'YZX'; scene.add(this.root); this.house = g(); this.root.add(parts.under, this.house);
     this.house.add(parts.house, parts.cab, parts.interior, parts.boom); this.boomG = parts.boom; this.boomG.position.set(...FOOT, 0); this.stickG = parts.stick; this.boomG.add(this.stickG); this.stickG.position.set(LB, 0, 0); this.bucketG = parts.bucket; this.stickG.add(this.bucketG); this.bucketG.position.set(LS, 0, 0);
@@ -92,9 +93,9 @@ export class Machine {
   level(ux, uy) { const lip = min(PROF[0][0] * ux + PROF[0][1] * uy, PROF[8][0] * ux + PROF[8][1] * uy), a = area(clip(PROF, ux, uy, lip).poly) * BW, up = max(0, -uy); return min(VMAX, a + .42 * up * up); }
   update(dt, inp, fx) {
     this.warm += dt; const w = this.w; // ---- hydraulics
-    const ed = this.edge, wantDig = this.cutDepth || 0, slow = 1 / (1 + wantDig * 1.7 + (this.digRate = (this.digRate || 0) * Math.exp(-dt * 4)) * .55), heavy = 1 - .16 * (this.load / VMAX);
-    const tgt = { swing: -inp.swing * .82 * (wantDig > .15 ? .35 : 1), boom: inp.boom * (inp.boom > 0 ? .40 * heavy : .46) * slow, stick: inp.stick * .62 * slow, bucket: inp.bucket * 1.2 * Math.sqrt(slow) }, acc = { swing: 1.15, boom: 2.6, stick: 3, bucket: 5.5 };
-    let pw = 0; for (const k in w) { const a = acc[k] * (tgt[k] === 0 && k !== 'swing' ? 1.6 : 1); w[k] += cl(tgt[k] - w[k], -a * dt, a * dt); pw += abs(w[k]) * (k === 'swing' ? .4 : .8); }
+    const ed = this.edge, wantDig = this.cutDepth || 0, up = this.pro ? 1.3 : 1, slow = up / (1 + wantDig * (this.pro ? 1.2 : 1.7) + (this.digRate = (this.digRate || 0) * Math.exp(-dt * 4)) * .55), heavy = 1 - .16 * (this.load / VMAX);
+    const tgt = { swing: -inp.swing * .82 * (this.pro ? 1.2 : 1) * (wantDig > .15 ? .35 : 1), boom: inp.boom * (inp.boom > 0 ? .40 * heavy : .46) * slow, stick: inp.stick * .62 * slow, bucket: inp.bucket * 1.2 * Math.sqrt(slow) }; this.hold(inp, tgt, dt); const acc = { swing: 1.15, boom: 2.6, stick: 3, bucket: 5.5 };
+    let pw = 0; for (const k in w) { const a = (this.pro ? 1.9 : 1) * acc[k] * (tgt[k] === 0 && k !== 'swing' ? 1.6 : 1); w[k] += cl(tgt[k] - w[k], -a * dt, a * dt); pw += abs(w[k]) * (k === 'swing' ? .4 : .8); }
     let jack = 0; const cur = { boom: this.boom, stick: this.stick, bucket: this.bucket, swing: this.swing }; let p0 = this.pen(cur.boom, cur.stick, cur.bucket, cur.swing); this.collided = false;
     for (const k of ['boom', 'stick', 'bucket', 'swing']) { if (abs(w[k]) < 1e-5) continue; const n = { ...cur }; n[k] += w[k] * dt; if (LIM[k]) { const c = cl(n[k], ...LIM[k]); if (c !== n[k]) { n[k] = c; w[k] = 0; } } const p1 = this.pen(n.boom, n.stick, n.bucket, n.swing); if (p1 > .09 && p1 > p0 + 1e-5) { if (k === 'boom' && w.boom < 0) jack = 1; if (k === 'stick' || k === 'bucket') jack = max(jack, .4); if (abs(w[k]) > .25) this.collided = true; w[k] *= -.05; pw += .6; } else { cur[k] = n[k]; p0 = p1; } }
     Object.assign(this, cur); this.jack += (jack - this.jack) * min(1, dt * 3);
@@ -156,6 +157,16 @@ export class Machine {
     if (this.load<=0) this.moisture=0;
     this.strain += ((min(1, pw * .8 + this.digging * .5 + jack * .5)) - this.strain) * min(1, dt * 5); this.hyd += (min(1, pw) - this.hyd) * min(1, dt * 7); this.rpm += (1640 - this.strain * 190 + sin(this.warm * 9) * 4 - this.rpm) * min(1, dt * 2.5); 
     this.pose(dt, inp, f, ux, uy);
+  }
+  // Level hold: the boom follows the stick and bucket so that the teeth stay at one height.
+  hold(inp, tgt, dt) {
+    if (this.keep == null || !this.tip) return;
+    if (abs(inp.boom) > .05 || abs(this.w.boom) > .3 && !this.held) { this.keep = this.tip[1]; this.held = false; return; }
+    if (!(abs(inp.stick) > .05 || abs(inp.bucket) > .05)) { this.held = false; return; }
+    const f = this.plane(), t = f.at(1.66, -.02), r = max(1.2, t[0] - FOOT[0]), ds = (t[0] - f.p[0]) / r, db = (t[0] - f.q[0]) / r, err = (this.keep - this.tip[1]) / r;
+    // When the boom cannot keep up, the arm and bucket slow down instead of leaving the line.
+    const need = abs(tgt.stick * ds + tgt.bucket * db), k = min(1, .42 / (need + 1e-6)) / (1 + 7 * max(0, abs(err) * r - .05)); tgt.stick *= k; tgt.bucket *= k;
+    tgt.boom = cl(err * 7 - this.w.stick * ds - this.w.bucket * db, -.6, .6); this.held = true;
   }
   solid(x, z) { return this.h(x, z) - min(.12, this.h(x, z, 2) * .3); }
   pose(dt, inp, f, ux, uy) {
