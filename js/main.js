@@ -1,3 +1,4 @@
+import {Dozer} from './dozer.js';
 import {loadFleet,installFleet} from './fleet.js';
 import { Trails } from './trails.js';
 import { plantFerns } from './ferns.js';
@@ -37,7 +38,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.val
 const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store.get('mute', false);
 function fail(t) { $('#load p').textContent = t; $('#load').classList.add('err'); }
 
-let fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
+let D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
 let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], moved = 0;
 const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32, fd: 8.5, idle: 0 }, sm = { yaw: -.1, pitch: -.2, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), init: false };
 
@@ -49,10 +50,22 @@ async function boot() {
   refreshFerns = await foliage;
   tick();
   setupSky(hdr); W = buildWorld(scene, tx, Q); const mats = dressMaterials(gltf.scene, tx), parts = {}; for (const o of [...gltf.scene.children]) { parts[o.name] = o; o.position.set(0, 0, 0); }
-  buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); fleetView = installFleet(fleet,M,T,parts); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => T.obst(x, y, z); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
+  buildProps(parts); M = new Machine(scene, parts, tx); T = new Truck(scene, parts, M); D = new Dozer(scene,fleet[2],M); fleetView = installFleet(fleet,M,T,parts); fx = new FX(scene, Q); fx.catch = c => T.catch(c); M.obst = (x, y, z) => Math.max(T.obst(x,y,z),D.obst(x,y,z)); const pts = (o, x, z, k) => k.map(d => [x + Math.cos(o.yaw) * d, z - Math.sin(o.yaw) * d]), clash = (A, ka, B, kb, rr) => (nx, nz, ox, oz) => { const b = pts(B, B.x, B.z, kb), near = (x, z) => Math.min(...pts(A, x, z, ka).flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1])))); const n = near(nx, nz); return n < rr && n < near(ox, oz); }; const km = [-1.2, 0, 1.2], kt = [-2.4, -.8, .9, 2.7]; const office = (o, k, r) => (nx, nz, ox, oz) => { const d = (x, z) => Math.min(...pts(o, x, z, k).map(p => Math.hypot(Math.max(0, Math.abs(p[0] + 32.6) - 1.3), Math.max(0, Math.abs(p[1] - 5) - 3.1)))), n = d(nx, nz); return n < r && n < d(ox, oz); }, bm = [clash(M, km, T, kt, 3.0), office(M, km, 1.8)], bt = [clash(T, kt, M, km, 3.0), office(T, kt, 1.45)]; M.bump = (...a) => bm.some(f => f(...a)); T.bump = (...a) => bt.some(f => f(...a));
+  const kd=[-1.7,0,1.65,2.35];
+  bm.push((...args)=>D.unlocked && clash(M,km,D,kd,3.08)(...args));
+  bt.push((...args)=>D.unlocked && clash(T,kt,D,kd,2.93)(...args));
+  const bd=[clash(D,kd,M,km,3.08),clash(D,kd,T,kt,2.93),office(D,kd,1.7)];
+  const bucketContact=(v,k)=>(nx,nz,ox,oz)=>{
+    if(!M.tip || M.tip[1]>v.y+3.1)return false;
+    const distance=(x,z)=>Math.min(...pts(v,x,z,k).map(([px,pz])=>Math.hypot(px-M.tip[0],pz-M.tip[2])));
+    return distance(nx,nz)<2 && distance(nx,nz)<distance(ox,oz);
+  };
+  bd.push(bucketContact(D,kd));
+  bt.push(bucketContact(T,kt));
+  D.bump=(...args)=>bd.some(test=>test(...args));
   input = new Input($('#c'), onInput); document.body.classList.toggle('touch', input.touch); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   worker = new Worker('js/worker.js', { type: 'module' }); worker.onerror = e => fail('The physics engine could not start: ' + (e.message || 'worker error')); worker.onmessage = onSim;
-  resize(); addEventListener('resize', resize); await load('free'); tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame); window.__game = { get M() { return M; }, get T() { return T; }, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
+  resize(); addEventListener('resize', resize); await load('free'); tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame); window.__game = { get M() { return M; }, get T() { return T; }, get D() {return D;}, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
 }
 let fixed = false; const stats = { fps: 0 };
 function setupSky(t) { // turn the panorama so the sun sits behind the cab, tame the sun disc, give the ground side a soil tint
@@ -70,11 +83,11 @@ function buildProps(P) {
     add('stake',side*48.5,i);
   }
   add('culvert', DRAIN.x, DRAIN.z + 1.0, -Math.PI / 2, { fixed: -5.0 + 1.15 }); add('pipe', -17.2, 2.9, .35, { up: .62 }); add('pipe', -16.6, 4.4, .30, { up: .62 }); add('pipe', -19.4, 3.6, .33, { up: .62 }); add('cabin', -32.6, 5, Math.PI / 2, { fixed: null, up: -.05 });
-  for (const [x, z] of [[-1.6, 3.4], [-2.2, -3.0], [-12, 12.6], [-17.5, 9.5], [15, 3.2], [20.5, 5.4]]) add('cone', x, z, x); for (const [x, z, r] of [[-24, 9.4, 1.5], [-21.4, 9.5, 1.62], [-31.5, 10, .2]]) add('barrier', x, z, r);
+  for (const [x, z] of [[-1.6, 3.4], [-2.2, -3.0], [-12, 12.6], [-17.5, 9.5], [15, 3.2], [20.5, 5.4]]) add('cone', x, z, x); for (const [x, z, r] of [[-27.4, 8.4, 1.5], [-20.3, 9.5, 1.62], [-31.5, 10, .2]]) add('barrier', x, z, r);
   for (const [x, z] of [[PAD.x0, PAD.z0], [PAD.x1, PAD.z0], [PAD.x0, PAD.z1], [PAD.x1, PAD.z1], [26, 3.2], [30, 3.2], [26, -3.4], [30, -3.4], ...[...Array(8).keys()].map(i => [HAUL.x + Math.cos(i * .785 + .39) * HAUL.r, HAUL.z + Math.sin(i * .785 + .39) * HAUL.r])]) add('stake', x, z);
 }
 const eu = new THREE.Vector3(0, 1, 0), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
-function placeProps(dt) { for (const p of props) { if (typeof p.fixed === 'number') { p.o.position.y = p.fixed; continue; } const g = M.h(p.x, p.z) - .02 + (p.up || 0), k = dt > .2 ? 1 : Math.min(1, dt * 6); p.vy = (p.vy || 0); if (p.o.position.y > g + .02) { p.vy += 9.8 * dt; p.o.position.y = Math.max(g, p.o.position.y - p.vy * dt); } else { p.vy = 0; p.o.position.y += (g - p.o.position.y) * k; } const e = .5, n = new THREE.Vector3(M.h(p.x - e, p.z) - M.h(p.x + e, p.z), 2 * e, M.h(p.x, p.z - e) - M.h(p.x, p.z + e)).normalize(); qa.setFromUnitVectors(eu, n); qb.setFromAxisAngle(eu, p.o.rotation0 ??= p.o.rotation.y); p.o.quaternion.slerp(qa.multiply(qb), k); if (p.up !== -.05) for (const V of [M, T]) { const dx = p.x - V.x, dz = p.z - V.z, c = Math.cos(V.yaw), s = Math.sin(V.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c; if (Math.abs(lx) < (V === T ? 3.9 : 2.5) && Math.abs(lz) < 1.75) { const a = 1.8 - Math.abs(lz), g = Math.sign(lz) || 1; p.x += s * g * a * .3; p.z += c * g * a * .3; p.o.position.x = p.x; p.o.position.z = p.z; } } } }
+function placeProps(dt) { for (const p of props) { if (typeof p.fixed === 'number') { p.o.position.y = p.fixed; continue; } const g = M.h(p.x, p.z) - .02 + (p.up || 0), k = dt > .2 ? 1 : Math.min(1, dt * 6); p.vy = (p.vy || 0); if (p.o.position.y > g + .02) { p.vy += 9.8 * dt; p.o.position.y = Math.max(g, p.o.position.y - p.vy * dt); } else { p.vy = 0; p.o.position.y += (g - p.o.position.y) * k; } const e = .5, n = new THREE.Vector3(M.h(p.x - e, p.z) - M.h(p.x + e, p.z), 2 * e, M.h(p.x, p.z - e) - M.h(p.x, p.z + e)).normalize(); qa.setFromUnitVectors(eu, n); qb.setFromAxisAngle(eu, p.o.rotation0 ??= p.o.rotation.y); p.o.quaternion.slerp(qa.multiply(qb), k); if (p.up !== -.05) for (const V of (D.unlocked?[M,T,D]:[M,T])) { const dx = p.x - V.x, dz = p.z - V.z, c = Math.cos(V.yaw), s = Math.sin(V.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c; if (Math.abs(lx) < (V === T ? 3.9 : 2.5) && Math.abs(lz) < 1.75) { const a = 1.8 - Math.abs(lz), g = Math.sign(lz) || 1; p.x += s * g * a * .3; p.z += c * g * a * .3; p.o.position.x = p.x; p.o.position.z = p.z; } } } }
 
 let resetDone = null;
 function load(id) { trails.reset(); foliageTimer = 0; mission = id; const m = MISSIONS[id]; lake = LAKE.level; $('#lake').value = lake; $('#lakeV').textContent = lake.toFixed(1) + ' m'; won = false; holdT = played = 0; deps = []; M.reset(m.start); T.reset(m.truck || TRUCK0); if (active) use(0, true); fx.clear(); sm.init = false; U.grade.value = id === 'pad' ? 1 : 0; ready = false; busy = true; resetId++; Object.assign(look, { yaw: 0, pitch: 0 }); worker.postMessage({ type: 'reset', id: resetId, opts: m.opts }); return new Promise(r => resetDone = r); }
@@ -82,9 +95,11 @@ function onSim({ data: d }) {
   if (d.reset !== undefined) { if (d.reset !== resetId) return; ready = true; } else if (!ready) { back = d.buf; return; }
   busy = false; if (buf) back = buf; buf = d.buf; metrics = d.metrics; simMs += ((d.ms || 0) - simMs) * .1; U.T0.value.image.data = buf.T0; U.T1.value.image.data = buf.T1; U.T2.value.image.data = buf.T2; U.T0.value.needsUpdate = U.T1.value.needsUpdate = U.T2.value.needsUpdate = true; M.T0 = buf.T0;
   if (d.dug) { if (d.dug.got > 0) M.moisture = (M.load*M.moisture+d.dug.got*M.film.y)/(M.load+d.dug.got); M.load += d.dug.got; M.wat = Math.max(0, M.wat + d.water); M.digRate = Math.min(4, (M.digRate || 0) + (d.dug.got + d.dug.shoved) * 4); if (d.dug.firm > .02 && Math.random() < .4) sound.hit(Math.min(.5, d.dug.firm * 6), 60 + Math.random() * 40); }
-  if (d.reset !== undefined) { M.reset(MISSIONS[mission].start); T.reset(MISSIONS[mission].truck || TRUCK0); placeProps(1); resetDone && resetDone(); }
+  if (d.reset !== undefined) { M.reset(MISSIONS[mission].start); T.reset(MISSIONS[mission].truck || TRUCK0); D.reset(Object.keys(store.get('done',{})).length>0,mission==='pad');
+    $('#bDozer').textContent=D.unlocked?'Dozer':'Dozer 🔒';
+    placeProps(1); resetDone && resetDone(); }
 }
-function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), digs: M.digs, deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake }; if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
+function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), digs: M.digs.concat(D.cuts), deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake }; if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); if(D.moving>.02) m.track=(m.track||[]).concat(D.trackPts()); D.cuts=[]; M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
 
 function start(id) { return load(id).then(() => { mode = 'play'; paused = false; document.body.classList.add('play'); $('#menu').hidden = true; $('#win').hidden = $('#pause').hidden = true; $('#mName').textContent = MISSIONS[id].name; $('#brief').textContent = MISSIONS[id].brief; $('#tip').textContent = MISSIONS[id].tip; $('#prog').hidden = id === 'free'; $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); setTimeout(() => $('#obj').classList.add('small'), 14000); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } }); }
 function menu() { mode = 'menu'; document.body.classList.remove('play'); $('#menu').hidden = false; $('#win').hidden = $('#pause').hidden = $('#help').hidden = true; renderCards(); }
@@ -99,17 +114,37 @@ function renderCards() { const d = store.get('done', {}); $('#cards').innerHTML 
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, CAMS = ['Cab view', 'Outside view', 'Bucket view'];
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1800); }
 const TRUCK0 = { x: -11.6, z: 1.1, yaw: Math.PI };
-function use(i, quiet) { active = i; document.body.classList.toggle('truck', !!i); if (input.drive) setDrive(false, true); sm.init = false; look.yaw = look.pitch = 0; $('#bSwitch').textContent = i ? 'Excavator' : 'Truck'; if (!quiet) toast(i ? 'Dump truck' : 'Excavator'); }
-function cycleCam() { camMode = (camMode + 1) % 3; sm.init = false; toast(CAMS[camMode]); }
+function current(){return active===2 ? D : active===1 ? T : M;}
+function use(i,quiet){
+  if(i===2 && !D.unlocked){toast('Complete one mission to unlock the bulldozer');return;}
+  active=i;
+  document.body.classList.toggle('truck',!!i);
+  document.body.classList.toggle('dozer',i===2);
+  document.querySelector('.liftLabel').textContent=i===2?'Blade':'Tip bed';
+  if(input.drive) setDrive(false,true);
+  sm.init=false; look.yaw=look.pitch=0;
+  if(i===2) {camMode=1;look.oy=2.64;look.op=.42;look.dist=10;}
+  $('#tip').textContent=i===2?'Lower the blade to skim the surface, then drive forward to push soil.':MISSIONS[mission].tip;
+  $('#bSwitch').textContent=i?'Excavator':'Truck';
+  $('#bDozer').textContent=i===2?'Truck':D.unlocked?'Dozer':'Dozer 🔒';
+  $('#stickR .t.tr').textContent=i===2?'Blade up':'Bed up';
+  $('#stickR .b.tr').textContent=i===2?'Blade down':'Bed down';
+  if(!quiet) toast(['Excavator','Dump truck','Bulldozer'][i]);
+}
+function cycleCam(){
+  camMode=active===2 ? (camMode===1?2:1) : (camMode+1)%3;
+  sm.init=false;
+  toast(active===2 && camMode===2?'Blade view':CAMS[camMode]);
+}
 function setDrive(v, quiet) { input.drive = v; document.body.classList.toggle('drive', v); $('#bDrive').setAttribute('aria-pressed', v); if (!quiet) toast(v ? 'Driving: left stick moves the tracks' : 'Digging controls'); }
 function setPause(v) { if (mode !== 'play' || won) return; paused = v; $('#pause').hidden = !v; }
 function onInput(t, a, b) {
   if (t === 'look') { const k = .0042; look.idle = 0; if (mode !== 'play') return; if (camMode === 0) { look.yaw = cl(look.yaw - a * k, -2.6, 2.6); look.pitch = cl(look.pitch - b * k, -.9, .8); } else if (camMode === 1) { look.oy -= a * k; look.op = cl(look.op + b * k, -.05, 1.4); } else { look.fy -= a * k; look.fp = cl(look.fp + b * k, .02, 1.4); } }
   else if (t === 'zoom') { if (camMode === 1) look.dist = cl(look.dist + a * 1.5, 6, 32); else if (camMode === 2) look.fd = cl(look.fd + a * 1.5, 3, 24); else fovAdd = cl(fovAdd + a * 6, -28, 16); }
-  else if (t === 'key' && mode === 'play') { if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if (a === 'KeyT') use(1 - active); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') start(mission); else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
+  else if (t === 'key' && mode === 'play') { if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if(a==='KeyB') use(active===2?0:2); else if (a === 'KeyT') use(active?0:1); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') start(mission); else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
 }
 let fovAdd = 0; const toggleMute = () => { sound.mute(!sound.muted); store.set('mute', sound.muted); $('#bSound').setAttribute('aria-pressed', !sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); };
-document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bSwitch': use(1 - active); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad: 'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': use(active===2?1:2); break; case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad: 'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
 $('#lake').oninput = e => { lake = +e.target.value; $('#lakeV').textContent = lake.toFixed(1) + ' m'; }; $('#quality').value = level; $('#quality').onchange = e => { store.set('q', e.target.value); const u = new URL(location.href); u.searchParams.delete('q'); location.href = u; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) { setPause(true); sound.x && sound.x.suspend(); } else if (sound.x) sound.x.resume(); });
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(Math.round(w * scale), Math.round(h * scale), false); pipe.size(w * scale, h * scale); cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -117,7 +152,7 @@ function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(Math
 /* ------------------------------------------------------------- cameras */
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qh = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
 function camera(dt) {
-  const inside = mode === 'play' && camMode === 0, ar = cam.aspect; M.house.updateWorldMatrix(true, false); const V = active ? T : M, tip = V.tip || [M.x + 5, 0, M.z];
+  const inside = mode === 'play' && camMode === 0, ar = cam.aspect; M.house.updateWorldMatrix(true, false); const V = current(), tip = V.tip || [M.x + 5, 0, M.z];
   let fov = 58; if (inside && active) {
     fov = (ar < 1 ? 80 : 66) + fovAdd; cam.position.copy(T.root.localToWorld(v2.copy(T.eye))); cam.position.y += Math.sin(time * 63) * .0008 * (1 + T.strain * 2); T.root.getWorldQuaternion(qh); const back = T.speed < -.4 || (T.tip01 > .02 && T.w !== 0); eul.set(-.13 + look.pitch, look.yaw - T.steer * .35 - Math.PI / 2, 0); cam.quaternion.copy(qh).multiply(new THREE.Quaternion().setFromEuler(eul));
   } else if (inside) {
@@ -165,28 +200,31 @@ function drawMap(){
   ctx.lineWidth=6;ctx.strokeStyle='#927457';ctx.beginPath();ctx.roundRect(pt(-45),pt(-45),90*scale,90*scale,12*scale);ctx.stroke();
   ctx.fillStyle='#3c829c';ctx.beginPath();ctx.ellipse(pt(2),pt(-20),32*scale,15*scale,0,0,Math.PI*2);ctx.fill();
   ctx.fillStyle='#fff';ctx.font='bold 10px system-ui';ctx.fillText('Quarry',11,30);ctx.fillText('Stockyard',86,131);ctx.fillText('N',74,12);
-  for(const vehicle of [M,T]){
+  for(const vehicle of (D.unlocked?[M,T,D]:[M,T])){
     ctx.save();ctx.translate(pt(vehicle.x),pt(vehicle.z));ctx.rotate(-vehicle.yaw);
-    ctx.fillStyle=(active ? T : M)===vehicle?'#ff9e30':'#fff';
+    ctx.fillStyle=(current())===vehicle?'#ff9e30':'#fff';
     ctx.beginPath();ctx.moveTo(7,0);ctx.lineTo(-4,4);ctx.lineTo(-2,0);ctx.lineTo(-4,-4);ctx.fill();ctx.restore();
   }
 }
 function tickGame(dt) {
   const on = mode === 'play' && !paused; if (!ready || !M.T0) return; const inp = on ? input.read() : { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; if (input.override) Object.assign(inp, input.override);
-  if (!paused) { time += dt; U.time.value = time; const Z = { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; M.update(dt, active ? Z : inp, fx); T.update(dt, active ? inp : Z, fx);
-    trails.update(M,T);
+  if (!paused) { time += dt; U.time.value = time; const Z = { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; M.update(dt, active ? Z : inp, fx); T.update(dt, active===1 ? inp : Z, fx); D.update(dt,active===2 ? inp : Z);
+    trails.update(M,T,D);
     foliageTimer -= dt;
     if (foliageTimer <= 0) { refreshFerns?.(M); foliageTimer = .25; }
     fx.update(dt, (x, z, c) => M.h(x, z, c), buf.T0, buf.T1, cam, M.tip, Q); placeProps(dt); pump(dt); }
   if (on && mission==='free' && (mapTime-=dt)<=0){drawMap();mapTime=.2;}
-  if (on) { played += dt; $('#load2').textContent = active ? `Truck ${T.load.toFixed(1)} / ${TRUCK_CAP} m³` + (mission === 'haul' && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - HAUL.x, T.tip[2] - HAUL.z); return d < HAUL.r ? '. Tip here' : `. Rear is ${d.toFixed(0)} m from the marked area`; })() : '') : `Bucket ${M.load.toFixed(1)} m³, truck ${T.load.toFixed(1)} m³`; const M_ = active ? T : M; const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); } $('#winT').textContent = MISSIONS[mission].name; $('#winS').textContent = `Finished in ${fmt(played)}. Best ${fmt(d[mission])}.`; $('#win').hidden = false; } } else { $('#pval').textContent = ''; }
+  if (on) { played += dt; $('#load2').textContent = active===2 ? `Blade ${(D.lift*100).toFixed(0)} cm · ${Math.abs(D.speed*3.6).toFixed(1)} km/h` : active ? `Truck ${T.load.toFixed(1)} / ${TRUCK_CAP} m³` + (mission === 'haul' && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - HAUL.x, T.tip[2] - HAUL.z); return d < HAUL.r ? '. Tip here' : `. Rear is ${d.toFixed(0)} m from the marked area`; })() : '') : `Bucket ${M.load.toFixed(1)} m³, truck ${T.load.toFixed(1)} m³`; const M_ = current(); const m = MISSIONS[mission]; if (m.prog) { const g = m.prog(metrics); $('#pbar i').style.width = g * 100 + '%'; $('#pval').textContent = m.unit(metrics); holdT = played > 3 && m.done(metrics) ? holdT + dt : 0; if (holdT > m.hold && !won) { won = true; sound.chime(); const d = store.get('done', {}); if (!d[mission] || played < d[mission]) { d[mission] = played; store.set('done', d); }
+      const unlockedNow=!D.unlocked;
+      if(unlockedNow){D.reset(true);$('#bDozer').textContent='Dozer';}
+      $('#winT').textContent = MISSIONS[mission].name; $('#winS').textContent = `Finished in ${fmt(played)}. Best ${fmt(d[mission])}.${unlockedNow?" Bulldozer unlocked. Press B or tap Dozer.":""}`; $('#win').hidden = false; } } else { $('#pval').textContent = ''; }
     if (M_.stuck && (stuckT += dt) > .8) { toast(M_.depth > .9 ? 'Too deep to drive further' : 'The way is blocked. Turn, or level the ground first'); stuckT = -4; } else if (!M_.stuck) stuckT = Math.min(0, stuckT + dt); }
-  const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, active ? { ...T, digging: M.digging, spilling: Math.max(T.spilling, M.spilling) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play');
+  const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, active ? { ...current(), digging: Math.max(D.digging,M.digging), spilling: Math.max(T.spilling, M.spilling) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play');
 }
 let stuckT = 0, last = 0, ft = 16, fc = 0;
 function frame(t) {
   requestAnimationFrame(frame); const raw = Math.min(250, t - last || 16); last = t; const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
-  U.eye.value.copy(cam.position); const FV = active ? T : M; if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, 0, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
+  U.eye.value.copy(cam.position); const FV = current(); if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, 0, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
   renderer.info.reset(); pipe.render(scene, cam); stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
   ft += (raw - ft) * .05; stats.fps = 1000 / ft; if (!fixed && ++fc > 90 && !document.hidden) { fc = 0; const lo = .5, hi = Math.min(devicePixelRatio, Q.max); if (ft > 23 && scale > lo) { scale = Math.max(lo, scale * .86); resize(); } else if (ft < 17.4 && scale < hi && (stats.up = (stats.up || 0) + 1) > 4) { stats.up = 0; scale = Math.min(hi, scale * 1.08); resize(); } }
 }

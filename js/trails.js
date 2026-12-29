@@ -45,18 +45,20 @@ export class Trails {
       const t = i*.207/length;
       const px = prev[0]+(X-prev[0])*t, pz = prev[1]+(Z-prev[1])*t;
       if (Math.abs(ground.h(px,pz) - (vehicle.y + forward*Math.sin(vehicle.pitch) - lateral*Math.sin(vehicle.roll))) < .32)
-        this.stamp(px,pz,yaw+steer,vehicle !== ground,ground);
+        this.stamp(px,pz,yaw+steer,vehicle.wheels !== undefined,ground);
       if (i===steps) this.previous.set(key,[px,pz]);
     }
     return true;
   }
-  update(machine,truck) {
+  update(machine,truck,dozer) {
     let dirty = false;
     for (const side of [-1,1]) {
       // Both ends follow actual chassis motion, including turns in place.
       for (const end of [-1,1])
         dirty = this.follow(side*10+end,machine,end*1.75,side*1.2,0,machine) || dirty;
     }
+    if(dozer.unlocked) for(const side of [-1,1]) for(const end of [-1,1])
+      dirty=this.follow(100+side*10+end,dozer,end*1.42,side,0,machine)||dirty;
     for (const wheel of truck.wheels) {
       const {x,z,steer} = wheel.userData;
       dirty = this.follow(wheel,truck,x,z,steer ? -truck.steer : 0,machine) || dirty;
