@@ -37,6 +37,13 @@ sleep 20
 adb exec-out screencap -p >evidence/cab.png
 touchbutton 'Camera' play
 sleep 8
+# The software-drawn emulator can take many seconds per frame and lose a tap, so ask for Pause again if needed.
 touchbutton 'Pause' outside
+for i in 1 2 3 4; do
+  sleep 10
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
+  if adb shell cat /sdcard/ui.xml | grep -q 'Resume'; then break; fi
+  touchbutton 'Pause' outside
+done
 touchbutton 'Resume' paused
 sleep 2

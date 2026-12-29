@@ -6,7 +6,7 @@ export class Pipeline {
   constructor(r, q) {
     this.r = r; this.q = q; this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.fsq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.fsq.frustumCulled = false; this.sc = new THREE.Scene(); this.sc.add(this.fsq);
     const HF = { type: THREE.HalfFloatType }, dt = () => { const d = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); return d; };
-    this.A = new THREE.WebGLRenderTarget(4, 4, { ...HF, samples: q.msaa, depthTexture: dt() }); this.B = new THREE.WebGLRenderTarget(4, 4, { ...HF, depthBuffer: true });
+    const samples = this.smooth(q.msaa, HF, dt); this.A = new THREE.WebGLRenderTarget(4, 4, { ...HF, samples, depthTexture: dt() }); this.B = new THREE.WebGLRenderTarget(4, 4, { ...HF, depthBuffer: true });
     this.O = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }); this.bl = [0, 1, 2, 3, 4].map(() => new THREE.WebGLRenderTarget(4, 4, { ...HF, depthBuffer: false }));
     const M = (u, f, o = {}) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: 'varying vec2 vU;' + f, depthTest: false, depthWrite: false, ...o });
     const LIN = 'uniform vec2 nf; float lin(float d){float z=d*2.-1.;return 2.*nf.x*nf.y/(nf.y+nf.x-z*(nf.y-nf.x));}';
@@ -19,6 +19,20 @@ export class Pipeline {
     this.fin = M({ c: { value: null }, b: { value: null }, res: U.res, time: U.time, exposure: { value: 1 }, wet: { value: 0 } }, `uniform sampler2D c,b; uniform vec2 res; uniform float time,exposure;
       vec3 aces(vec3 x){const mat3 a=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777),o=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);x=a*x;x=(x*(x+.0245786)-.000090537)/(x*(.983729*x+.4329510)+.238081);return clamp(o*x,0.,1.);}
       void main(){vec2 e=1./res;vec3 m=texture2D(c,vU).rgb;vec3 n=(texture2D(c,vU+vec2(e.x,0.)).rgb+texture2D(c,vU-vec2(e.x,0.)).rgb+texture2D(c,vU+vec2(0.,e.y)).rgb+texture2D(c,vU-vec2(0.,e.y)).rgb)*.25;m=max(vec3(0.),m+clamp((m-n)*.12,-.12*m-.01,.12*m+.01));m+=texture2D(b,vU).rgb*.05;vec2 q=vU-.5;m*=1.-dot(q,q)*.55;m=aces(m*exposure*1.85);m=mix(vec3(dot(m,vec3(.2126,.7152,.0722))),m,1.01);m=mix(m*12.92,1.055*pow(max(m,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,m));m+=(fract(sin(dot(gl_FragCoord.xy+time,vec2(12.9898,78.233)))*43758.5453)-.5)/160.;gl_FragColor=vec4(m,1.);}`);
+  }
+  // Some graphics chips accept a smoothed HDR target with a readable depth and then leave it empty.
+  // Draw one square, read colour and depth back, and use the first setting that really works.
+  smooth(want, HF, dt) {
+    const r = this.r, px = new Uint8Array(4), out = new THREE.WebGLRenderTarget(8, 8, { depthBuffer: false });
+    const paint = new THREE.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(.25,.5,1.,1.);}' });
+    const look = new THREE.ShaderMaterial({ uniforms: { c: { value: null }, d: { value: null } }, vertexShader: VS, fragmentShader: 'varying vec2 vU;uniform sampler2D c,d;void main(){gl_FragColor=vec4(texture2D(c,vU).rg,texture2D(d,vU).r,1.);}', depthTest: false, depthWrite: false });
+    const near = (a, b) => Math.abs(a - b) < 12, list = [...new Set([want || 0, 0])]; let use = 0;
+    for (const n of list) {
+      const t = new THREE.WebGLRenderTarget(8, 8, { ...HF, samples: n, depthTexture: dt() }); r.autoClear = true;
+      this.pass(paint, t); look.uniforms.c.value = t.texture; look.uniforms.d.value = t.depthTexture; this.pass(look, out); r.readRenderTargetPixels(out, 4, 4, 1, 1, px); t.depthTexture.dispose(); t.dispose();
+      const ok = near(px[0], 64) && near(px[1], 128) && near(px[2], 128); if (!ok) console.warn(`Render target check: ${n} samples gave ${px.join()}`); if (ok) { use = n; break; }
+    }
+    r.setRenderTarget(null); out.dispose(); paint.dispose(); look.dispose(); return this.samples = use;
   }
   size(w, h) { w = Math.max(2, w | 0); h = Math.max(2, h | 0); this.w = w; this.h = h; this.A.setSize(w, h); this.B.setSize(w, h); this.O.setSize(w >> 1, h >> 1); this.bl.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1)))); U.res.value.set(w, h); }
   pass(m, t) { this.fsq.material = m; this.r.setRenderTarget(t); this.r.render(this.sc, this.cam); }
