@@ -1,6 +1,6 @@
 // Everything that is drawn outdoors: ground, water, grass, clods, trees, sky.
 import * as THREE from 'three';
-import { N, DX, HALF, baseHeight, disturbed, noise, fbm, PAD } from './terrain.js';
+import { LANE, STOCK, N, DX, HALF, baseHeight, disturbed, noise, fbm, PAD } from './terrain.js';
 const SPAN = N * DX;
 export const U = { // uniforms shared by every material
   time: { value: 0 }, T0: { value: null }, T1: { value: null }, T2: { value: null }, tD: { value: null }, tN: { value: null }, tW: { value: null }, tSky: { value: null }, skyOff: { value: 0 },
@@ -111,7 +111,9 @@ export function buildWorld(scene, tx, q) {
       gg.rough=mix(gg.rough,.52,press);
       c*=1.-press*.53;
       float dp=vS.g-vP.y; if(vS.a>.01&&dp>.01){float ca=pow(texture2D(tW,vP.xz*.16+vec2(time*.03,time*.021)).g*texture2D(tW,vP.xz*.19-vec2(time*.027,-time*.018)).g*3.2,3.);c*=.80+ca*.45*smoothstep(0.,.3,dp)*exp(-dp*.5);}
-      if(grade>.5&&vP.x>${PAD.x0.toFixed(1)}&&vP.x<${PAD.x1.toFixed(1)}&&vP.z>${PAD.z0.toFixed(1)}&&vP.z<${PAD.z1.toFixed(1)}){float e=vP.y-${PAD.y.toFixed(2)};vec3 t=abs(e)<.16?vec3(.05,.6,.12):e>0.?vec3(.8,.12,.03):vec3(.05,.25,.9);vec2 gl=abs(fract(vP.xz)-.5);c=mix(c,t,.30+.35*step(.47,max(gl.x,gl.y)));}
+      if(grade>1.5&&grade<2.5&&vP.x>${LANE.x0.toFixed(1)}&&vP.x<${LANE.x1.toFixed(1)}&&vP.z>${LANE.z0.toFixed(1)}&&vP.z<${LANE.z1.toFixed(1)}){float q=texture(T2,(vP.xz+HALF)/SPAN).b;vec3 t=q>${(LANE.done-.02).toFixed(2)}?vec3(.05,.6,.12):mix(vec3(.8,.12,.03),vec3(.85,.6,.05),q);c=mix(c,t,.28);}
+      if(grade>2.5){float r=length(vP.xz-vec2(${STOCK.x.toFixed(1)},${STOCK.z.toFixed(1)}));if(r<${STOCK.r.toFixed(1)})c=mix(c,vec3(.9,.45,.04),r>${(STOCK.r-.25).toFixed(2)}?.7:.16);}
+      if(grade>.5&&grade<1.5&&vP.x>${PAD.x0.toFixed(1)}&&vP.x<${PAD.x1.toFixed(1)}&&vP.z>${PAD.z0.toFixed(1)}&&vP.z<${PAD.z1.toFixed(1)}){float e=vP.y-${PAD.y.toFixed(2)};vec3 t=abs(e)<.16?vec3(.05,.6,.12):e>0.?vec3(.8,.12,.03):vec3(.05,.25,.9);vec2 gl=abs(fract(vP.xz)-.5);c=mix(c,t,.30+.35*step(.47,max(gl.x,gl.y)));}
       diffuseColor.rgb=c*gg.ao;}`, 'float roughnessFactor=gg.rough;', 'normal=normalize((viewMatrix*vec4(normalize(normalize(vNw)+gg.off),0.)).xyz);');
   const ground = W.ground = new THREE.Mesh(geo, gm); ground.frustumCulled = false; ground.receiveShadow = ground.castShadow = true; ground.customDepthMaterial = depthMat('', VDISP + 'vec3 transformed=pp;'); scene.add(ground);
 

@@ -50,7 +50,7 @@ export class Trails {
     }
     return true;
   }
-  update(machine,truck,dozer) {
+  update(machine,truck,dozer,loader) {
     let dirty = false;
     for (const side of [-1,1]) {
       // Both ends follow actual chassis motion, including turns in place.
@@ -63,6 +63,8 @@ export class Trails {
       const {x,z,steer} = wheel.userData;
       dirty = this.follow(wheel,truck,x,z,steer ? -truck.steer : 0,machine) || dirty;
     }
+    if(loader.unlocked) for(const end of [-1,1]) for(const side of [-1,1])
+      dirty=this.follow(200+side*10+end,loader,end*1.7,side*1.02,end>0 ? loader.steer : 0,machine)||dirty;
     // Batch the axles into one upload, even at high driving speed.
     this.pending ||= dirty;
     const now = performance.now();

@@ -8,8 +8,19 @@
 <meta name="theme-color" content="#14100c">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23d9480f'/><path d='M6 22l8-13 9 4-2 5h5l-3 7h-6l1-9-3-1-5 7z' fill='%23fff'/></svg>">
+<link rel="apple-touch-icon" href="assets/icon.png">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+<link rel="modulepreload" href="vendor/three.module.min.js">
+<link rel="modulepreload" href="vendor/three.core.min.js">
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/world.js">
+<link rel="modulepreload" href="js/machine.js">
+<link rel="modulepreload" href="js/truck.js">
+<link rel="modulepreload" href="js/render.js">
+<link rel="modulepreload" href="js/fleet.js">
+<link rel="modulepreload" href="js/terrain.js">
+<link rel="modulepreload" href="js/sim.js">
 </head>
 <body>
 <canvas id="c" aria-label="Excavator game view"></canvas>
@@ -26,7 +37,7 @@
 <div class="modal" id="help" hidden><div class="box"><h2>Controls</h2>
 <table class="desk"><tr><th>Arm out / in</th><td><kbd>W</kbd> <kbd>S</kbd></td></tr><tr><th>Swing left / right</th><td><kbd>A</kbd> <kbd>D</kbd></td></tr><tr><th>Boom up / down</th><td><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>I</kbd> <kbd>K</kbd></td></tr><tr><th>Bucket curl / dump</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>J</kbd> <kbd>L</kbd></td></tr><tr><th>Drive</th><td>Hold <kbd>Shift</kbd> + <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td></tr><tr><th>Dump truck</th><td><kbd>T</kbd> to switch. <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to drive, <kbd>↑</kbd> <kbd>↓</kbd> to tip the bed</td></tr><tr><th>Look and zoom</th><td>Drag and scroll. <kbd>F</kbd> centres the view</td></tr><tr><th>Camera, reset, sound</th><td><kbd>C</kbd> <kbd>R</kbd> <kbd>M</kbd></td></tr></table>
 <table class="mob"><tr><th>Left stick</th><td>Up and down moves the arm. Sideways swings the cab.</td></tr><tr><th>Right stick</th><td>Pull down to raise the boom, push up to lower it. Left curls the bucket, right dumps it.</td></tr><tr><th>Drive</th><td>Tap Drive, then steer the tracks with the left stick.</td></tr><tr><th>Truck</th><td>Tap Truck to switch. Left stick drives, right stick tips the bed.</td></tr><tr><th>Look</th><td>Drag anywhere on the view. Pinch to zoom.</td></tr></table>
-<p><b>Bulldozer</b> · Complete any mission to unlock. Press B or tap Dozer. Drive with WASD and raise or lower the blade with ↑ ↓, or use the two sticks.</p><p><b>To dig:</b> lower the boom until the teeth touch the soil, pull the arm in while curling the bucket, then raise the boom. Swing over the gap and dump.</p><button id="bHelpX">Got it</button></div></div>
+<p><b>Bulldozer</b> · Complete any mission to unlock. Press B or tap Dozer. Drive with WASD and raise or lower the blade with ↑ ↓, or use the two sticks.</p><p><b>Wheel loader</b> (4, after two missions) · Drive into a pile with the bucket down, curl with ←, lift with ↑, dump with →. <b>Road roller</b> (5, after three) · Drive back and forth to pack the ground.</p><p><b>To dig:</b> lower the boom until the teeth touch the soil, pull the arm in while curling the bucket, then raise the boom. Swing over the gap and dump.</p><button id="bHelpX">Got it</button></div></div>
 <div class="modal" id="pause" hidden><div class="box"><h2>Paused</h2><button id="bResume">Resume</button><button id="pauseSettings" class="ghost">Settings</button><button id="bRetry" class="ghost">Restart mission</button><button id="bMenu" class="ghost">Mission list</button></div></div>
 <div class="modal low" id="win" hidden><div class="box"><h2 id="winT"></h2><p id="winS"></p><button id="bNext">Next mission</button><button id="bStay" class="ghost">Keep digging</button><button id="bAgain" class="ghost">Play again</button><button id="bMenu2" class="ghost">Mission list</button></div></div>
 <div class="modal" id="fleetMenu" hidden><div class="box"><h2>Machine fleet</h2>

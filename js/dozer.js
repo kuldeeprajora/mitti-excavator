@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {HALF} from './terrain.js';
-import {piston} from './fleet.js';
+import {piston,blocked} from './fleet.js';
 const {sin,cos,abs,min,max}=Math;
 const clamp=(x,a,b)=>min(b,max(a,x));
 
@@ -8,11 +8,25 @@ export class Dozer {
   constructor(scene,model,ground) {
     this.ground=ground;
     this.root=new THREE.Group();
-    this.root.add(model);
     scene.add(this.root);
-    this.blade=model.getObjectByName('blade');
-    this.rams=['L','R'].map(side=>piston(model,'blade_ram_'+side));
+    this.eye=new THREE.Vector3(-.5,2.42,0);
+    this.limits={reach:1.9,half:.9,climb:.62,drop:1,pitch:.52};
+    this.attach(model);
     this.reset(false);
+  }
+  attach(model) {
+    if(this.model)this.root.remove(this.model);
+    this.model=model;
+    this.seated=false;
+    this.root.add(model);
+    this.blade=model.getObjectByName('blade');
+    this.rams=model.waiting?[]:['L','R'].map(side=>piston(model,'blade_ram_'+side));
+  }
+  // The tinted glass is opaque enough to hide the view from the seat.
+  inside(on) {
+    if (on === this.seated) return;
+    this.seated = on;
+    this.model.traverse(o => { if (o.isMesh && o.material.transparent) o.visible = !on; });
   }
   reset(unlocked, grading=false) {
     Object.assign(this,{x:grading?-24:-19,z:grading?9:18,yaw:grading?-Math.PI/2:0,
@@ -57,6 +71,7 @@ export class Dozer {
     const [nx,nz]=this.point(this.speed*dt,0);
     this.yaw-=input.t*.66*dt;
     this.stuck=max(abs(nx),abs(nz))>HALF-4 || this.ground.h(nx,nz,3)>1.25 ||
+      (abs(this.speed*dt)>1e-5 && blocked(this,nx,nz,Math.sign(this.speed),this.limits)) ||
       this.bump(nx,nz,this.x,this.z,oldYaw);
     if(this.stuck){this.yaw=oldYaw;this.speed=0;}
     else {this.x=nx;this.z=nz;}

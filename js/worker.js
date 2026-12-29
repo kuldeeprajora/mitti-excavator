@@ -12,7 +12,7 @@ onmessage = ({ data: m }) => {
   for (const d of m.digs) sim.dig(d.p, d.c, Math.max(0, m.room - out.got), d.collect, d.push, out, d.teeth);
   const loaded={got:0,shoved:0,firm:0};
   for(const d of m.loader||[])sim.dig(d.p,d.c,Math.max(0,m.loaderRoom-loaded.got),true,d.push,loaded);
-  if(m.drum?.length)sim.track(m.drum);
+  for(const row of m.drum||[])sim.roll(row);
   if (m.shove) sim.shove(m.shove.pts, m.shove.vx, m.shove.vz);
   if (m.scoop) water = sim.scoopWater(...m.scoop);
   if (m.track) sim.track(m.track);

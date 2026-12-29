@@ -189,7 +189,23 @@ export class Sim {
     }
   }
   scoopWater(x, z, vol) { const k = this.idx(x, z); let got = 0; for (let b = -2; b <= 2; b++) for (let a = -3; a <= 3; a++) { const n = k + b * N + a, t = Math.min(this.W[n] * .5, vol / 35 / A); this.W[n] -= t; got += t * A; } return got; }
-  track(pts) { const { S, B, H, comp, dist } = this; for (const [x, z, y] of pts) { const k = this.idx(x, z), s = Math.min(S[k], .012); S[k] -= s; B[k] += s * .55; H[k] -= s * .45; if (S[k] > .15 && H[k] > y - .05) this.deposit(x, z + (Math.random() < .5 ? -.5 : .5), s * .45 * A); else S[k] += s * .45, H[k] += s * .45; comp[k] = Math.min(1, comp[k] + .25); dist[k] = Math.min(1, dist[k] + .06); } }
+  track(pts) { const { S, B, H, comp, dist } = this; for (const [x, z, y] of pts) { const k = this.idx(x, z), s = Math.min(S[k], .012); S[k] -= s; B[k] += s * .55; H[k] -= s * .45; if (S[k] > .15 && H[k] > y - .05) this.deposit(x, z + (Math.random() < .5 ? -.5 : .5), s * .45 * A); else S[k] += s * .45, H[k] += s * .45; if (comp[k] < .7) comp[k] = Math.min(.7, comp[k] + .25); dist[k] = Math.min(1, dist[k] + .06); } }
+
+  // One contact line of a roller drum. About three passes reach full density.
+  // It also evens the surface under the drum, moving soil without losing any.
+  roll(row) {
+    const { S, B, H, comp, dist } = this, cells = new Set();
+    let mean = 0;
+    for (const [x, z, y] of row) { const k = this.idx(x, z); if (!cells.has(k) && Math.abs(H[k] - y) < .3) { cells.add(k); mean += H[k]; } }
+    if (!cells.size) return; mean /= cells.size;
+    for (const k of cells) {
+      const d = (mean - H[k]) * .12;
+      if (d >= 0) B[k] += d; else { const s = Math.min(S[k], -d); S[k] -= s; B[k] += d + s; }
+      H[k] += d;
+      const firm = S[k] * .3; S[k] -= firm; B[k] += firm;
+      comp[k] = Math.min(1, comp[k] + .07); dist[k] = Math.min(1, dist[k] + .04);
+    }
+  }
 
   step(dt) { this.sources(dt); this.water(dt); if ((this.sc = (this.sc || 0) + 1) & 1) this.slump(); }
   settleMisc(dt) { const { wet, W, F } = this, d = dt / 70; for (let k = this.mc = ((this.mc || 0) + 1) % 8; k < N * N; k += 8) { if (W[k] <= .003) { wet[k] = Math.max(0, wet[k] - d * 8); if (W[k] <= 0) F[k] = 0; else W[k] = Math.max(0, W[k] - dt * .002); } } }

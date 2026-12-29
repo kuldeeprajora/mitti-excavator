@@ -17,6 +17,9 @@ jobs:
           cp -R index.html style.css assets js vendor packaging/windows/game/
       - if: runner.os == 'Linux'
         working-directory: packaging/android
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null
           bash build.sh

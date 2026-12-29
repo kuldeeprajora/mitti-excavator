@@ -15,6 +15,9 @@ export const GAP = { x: 5 };
 export const POND = { x: 28, z: 12, r: 6.5 };
 export const PAD = { x0: -28, x1: -20, z0: 12, z1: 19, y: 0.68 };
 export const HAUL = { x: -26.5, z: -.6, r: 4.2 };
+// Set-down area for the wheel loader, and the lane the roller compacts (metres).
+export const STOCK = { x: 24, z: 41, r: 3.4 };
+export const LANE = { x0: -15, x1: 15, z0: -46.6, z1: -43.4, done: .8 };
 export const DRAIN = { x: 9, z: 33.6 };
 
 // A graded ring road with ramps from both ends of the dam.

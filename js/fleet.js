@@ -3,15 +3,48 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-export async function loadFleet(renderer) {
+// True when the chassis would climb a wall, tip nose-up past its limit or drop off an edge.
+// The check only looks in the direction of travel, so the way back always stays open.
+export function blocked(v, x, z, dir, {reach, half, climb, drop, pitch}) {
+  const c = Math.cos(v.yaw), s = Math.sin(v.yaw), rise = Math.sin(v.pitch)*dir;
+  if (v.pitch*dir > pitch) return true;
+  let top = -99, low = 99;
+  for (const f of [reach, reach-.45]) for (const l of [-half, half]) {
+    const d = v.ground.solid(x+c*f*dir+s*l, z-s*f*dir+c*l) - (v.y+f*rise);
+    top = Math.max(top, d); low = Math.min(low, d);
+  }
+  return top > climb || low < -drop;
+}
+
+// Stands in for a model that is still downloading. Parts are created on request.
+export function placeholder() {
+  const group = new THREE.Group(), parts = {};
+  group.waiting = true;
+  group.getObjectByName = name => {
+    if (!parts[name]) group.add(parts[name] = new THREE.Group());
+    return parts[name];
+  };
+  return group;
+}
+
+export const FLEET = ['excavator','dump-truck','bulldozer','wheel-loader','road-roller'];
+export async function loadFleet(renderer, names = FLEET) {
   const ktx = new KTX2Loader().setTranscoderPath('vendor/addons/libs/basis/').detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
   try {
-    return await Promise.all(['excavator','dump-truck','bulldozer','wheel-loader','road-roller'].map(async name=>{
+    return await Promise.all(names.map(async name=>{
       const model = (await loader.loadAsync('assets/'+name+'.glb')).scene;
       model.rotation.y = Math.PI/2;
       model.traverse(o=>{
         if (!o.isMesh) return;
+        // A transmissive material makes three.js draw the whole scene twice per frame.
+        // Plain tinted glass looks the same here and costs nothing extra.
+        const m = o.material;
+        if (m.transmission > 0) {
+          m.transmission = 0;
+          if (m.name === 'glass') Object.assign(m, {transparent:true, opacity:.42, depthWrite:false, roughness:.08});
+          m.needsUpdate = true;
+        }
         o.castShadow = !o.material.transparent;
         o.receiveShadow = true;
       });
