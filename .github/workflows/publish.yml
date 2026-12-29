@@ -46,5 +46,5 @@ jobs:
         run: |
           gh release create "$TAG" Mitti-Android.apk Mitti-Windows.exe SHA256SUMS.txt \
             --target "$(jq -r .head_sha build.json)" --prerelease \
-            --title "MITTI $TAG · Earthmoving update" \
-            --notes "Seven missions and Free dig. Unlock the bulldozer after one win, wheel loader after two, and road roller after three. Choose Fleet or use B, 4 and 5. v1.3 and later Android builds share one signature, so they update in place and keep progress. Coming from v1.2 or older, uninstall the old app once. Windows x64 is unsigned. Progress is local to each installation. [Play in your browser](https://kuldeeprajora.github.io/mitti-excavator/)."
+            --title "MITTI $TAG · Open world update" \
+            --notes "A 1.1 km open world with villages, farms, traffic, paid contracts, day and night, rain, a pickup, and fences, posts and boulders that give way. Seven missions. English and Hinglish. Unlock the bulldozer after one win, wheel loader after two, and road roller after three. Choose Fleet or use B, 4 and 5. v1.3 and later Android builds share one signature, so they update in place and keep progress. Coming from v1.2 or older, uninstall the old app once. Windows x64 is unsigned. Progress is local to each installation. [Play in your browser](https://kuldeeprajora.github.io/mitti-excavator/)."

@@ -4,7 +4,7 @@ import { U, SKYF, COMMON } from './world.js';
 const cl = (x, a, b) => Math.max(a, Math.min(b, x)), ss = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const C = (r, g, b) => new THREE.Color(r, g, b);
 //            sun or moon            ambient              fog                 environment
-const DAY = [C(3.6, 3.25, 2.75), C(.55, .66, .80), C(.62, .72, .83), 1], GOLD = [C(3.3, 1.75, .78), C(.40, .39, .47), C(.78, .56, .42), .62], NIGHT = [C(.52, .68, 1.0), C(.145, .19, .30), C(.042, .062, .105), .36], GREY = [C(.50, .52, .54), C(.52, .57, .63), C(.50, .54, .58), .62];
+const DAY = [C(3.6, 3.25, 2.75), C(.55, .66, .80), C(.62, .72, .83), 1], GOLD = [C(3.3, 1.75, .78), C(.40, .39, .47), C(.78, .56, .42), .62], NIGHT = [C(.52, .68, 1.0), C(.145, .19, .30), C(.042, .062, .105), .36], GREY = [C(.50, .52, .54), C(.52, .57, .63), C(.36, .39, .41), .62];
 export class Sky {
   constructor(renderer, scene, sun, hdr, q) {
     this.r = renderer; this.scene = scene; this.sun = sun; this.hour = 10; this.wet = 0; this.rain = 0; this.target = 0; this.pm = new THREE.PMREMGenerator(renderer); this.key = ''; this.flash = 0;
@@ -26,7 +26,7 @@ export class Sky {
   get dark() { return U.skyW.value.z + U.skyW.value.y * .35 + U.skyW.value.w * .18; }
   // The panorama turns with the sun, so its painted sun always sits where the light comes from.
   apply() {
-    const h = this.hour, up = Math.sin(Math.PI * (h - 5.9) / 12.7), t = cl(this.cloud ?? this.rain * 1.3, 0, 1), nightness = 1 - ss(-.10, .02, up), day = ss(.16, .42, up), gold = (1 - nightness) * (1 - day), W = U.skyW.value;
+    const h = this.hour, up = Math.sin(Math.PI * (h - 5.9) / 12.7), t = cl(this.cloud ?? this.rain * 1.3, 0, 1), nightness = 1 - ss(-.10, .02, up), day = ss(.20, .33, up), gold = (1 - nightness) * (1 - day), W = U.skyW.value;
     const w = [day * (1 - t), gold * (1 - t), nightness * (1 - t * .85), t * (1 - nightness * .96)]; W.set(...w.map(v => v / (w[0] + w[1] + w[2] + w[3])));
     const moon = up < -.035, az = this.want + (h - 10) * .22 + (moon ? 1.9 : 0), el = moon ? .62 : Math.max(.06, Math.sin(this.el0) / Math.sin(Math.PI * 4.1 / 12.7) * Math.max(up, .02)), dim = moon ? ss(-.035, -.12, up) : ss(-.035, .10, up);
     const e = Math.asin(Math.min(.93, el)); U.sunDir.value.set(Math.cos(az) * Math.cos(e), Math.sin(e), Math.sin(az) * Math.cos(e)).normalize();
