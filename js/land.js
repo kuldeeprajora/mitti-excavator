@@ -31,6 +31,7 @@ export const PLACES = [
   { id: 'plotA', name: 'House plot', x: -196, z: 176, r: 17, bare: 1 },
   { id: 'plotB', name: 'Warehouse plot', x: 392, z: 30, r: 26, bare: 1 },
   { id: 'camp', name: 'Lake camp', x: 300, z: 296, r: 18, bare: .5 },
+  { id: 'tank', name: "Harilal's tank", x: 139, z: 262, r: 21, bare: .35 },
 ];
 // Crops grow here, on ploughed soil.
 export const FIELDS = [
@@ -100,5 +101,6 @@ export function plotShape(x, z) {
   const q = Math.max(Math.abs(x - 392) - 8, Math.abs(z - 30) - 6); if (q < 1.5) return (fbm(x * .22 + 5, z * .22, 3) - .5) * 2.6 * ss(1.5, -.5, q);
   const p = Math.hypot((x + 130) * .8, z - 236); if (p < 2.6) return -.75 * ss(2.4, .8, p); // washed-out hole in the village road
   const w = Math.hypot(x - 171, z - 176) + (noise(x * .8, z * .8) - .5); if (w < 7) return -3.3 * ss(6.8, 3.8, w); // empty farm pond by the river
+  const t = Math.hypot(x - 141, z - 262) + (noise(x * .6 + 3, z * .6) - .5) * 1.4; if (t < 10) return -3.4 * ss(9.6, 6, t); // Harilal's dry tank
   return 0;
 }

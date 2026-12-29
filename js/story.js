@@ -1,0 +1,33 @@
+// The Water Promise: seven chapters played as jobs in the open world. The full outline is in STORY.md.
+const box = (x, z, w, l) => ({ x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, x, z });
+// open: read before the chapter, close: read after it. hx, hz, depth: where something really lies in the soil.
+export const STORY = [
+  { id: 'story1', name: 'The letter', who: 'Dam site', kind: 'find', find: 'box', ...box(-24, 30, 6, 6), hx: -22.6, hz: 28.9, depth: .85, need: 1, pay: 80, use: 'Excavator',
+    text: 'Dig up the tin box Harilal buried inside the marked square. The signal grows as the bucket gets closer.',
+    open: ['Your grandfather Harilal left you one thing: his old yellow excavator. He dug the dam above Rampur, and he promised the village a tank that would hold the monsoon, so the wells would never run dry again.', 'Savitri, the head of the village, kept his last letter. It says: "Look where I parked on the last evening, by the dam. Dig an arm deep."'],
+    close: ['Inside the box is a map in his handwriting. "Rana wants the tank for its sand," it says. "I cut my bronze plan in two and hid the halves. Whoever finds both can finish my work."'] },
+  { id: 'story2', name: 'High water', who: 'River bridge', kind: 'haul', x: 176, z: 120, need: 8, unit: 'm³', pay: 220, use: 'Excavator + truck',
+    text: 'Raise the river bank beside the bridge. Tip 8 m³ of soil inside the marked circle.',
+    open: ['Before Rampur helps you, it wants to see you work. The bank by the bridge is low, and last year the river came over it.', '"Your grandfather finished what he started," Savitri says. "Do you?"'],
+    close: ['The bank holds. An old quarry worker walks up to your machine. "Harilal came to the pit one night with something wrapped in cloth," he says. "He left without it."'] },
+  { id: 'story3', name: 'The first half', who: 'Quarry', kind: 'find', find: 'plate', ...box(40, -345, 7, 7), hx: 41.7, hz: -346.4, depth: 1.05, need: 1, pay: 160, use: 'Excavator',
+    text: 'Search the marked square on the quarry floor and dig out the first half of the bronze plan.',
+    open: ['The map has a cross on the quarry floor. The ground there is packed hard, so take it off in layers.'],
+    close: ['The bronze shows a round tank near the river, and the words "for Rampur". The edge is cut clean through, just where the water should come in.'] },
+  { id: 'story4', name: 'Dry wells', who: 'Rampur village', kind: 'dig', ...box(-100, 200, 1.6, 12), deep: 1, need: .8, unit: '%', pay: 260, use: 'Excavator',
+    text: 'Dig the marked trench 1 m deep, so the village can lay a pipe from its last good well.',
+    open: ['Two of the wells in Rampur have run dry. The last good one needs a pipe to the houses, and it needs it today.', 'Vikram Rana has already offered Savitri money for the empty tank.'],
+    close: ['Water runs in the village again, but not for long. "Rana says your grandfather never had permission," Savitri tells you. "Bring me proof before the rain, or I have to sign."'] },
+  { id: 'story5', name: 'The second half', who: 'Lake camp', kind: 'find', find: 'plate', ...box(288, 284, 7, 7), hx: 286.2, hz: 285.6, depth: .95, need: 1, pay: 240, use: 'Excavator',
+    text: 'Harilal used to fish at the lake camp. Search the marked square for the other half of the plan.',
+    open: ['On the back of the map is a small drawing of a boat and a jetty. Harilal spent every free Sunday at the lake camp.'],
+    close: ['The two halves fit. Across the cut runs the seal of Rampur village, and the date. He had permission all along.', 'Savitri puts the plan on the table in front of Rana. He leaves without a word.'] },
+  { id: 'story6', name: 'The way in', who: "Harilal's tank", kind: 'pave', ...box(125, 262, 4.6, 10), deep: 0, need: .8, unit: '%', pay: 300, use: 'Road roller', gives: 4,
+    text: 'Pack the soft approach beside the tank with the road roller. Each strip needs about three passes.',
+    open: ['The tank lies behind the river bank, dry and overgrown. The ground beside it is too soft for the trucks that will come.', 'Savitri hands you the keys of the village roller. "It is yours now. Harilal bought it for this road."'],
+    close: ['The first trucks roll in. The whole village is standing on the bank, and there are clouds over the hills. One thing is left to do.'] },
+  { id: 'story7', name: 'The Water Promise', who: "Harilal's tank", kind: 'water', ...box(141, 262, 18, 18), need: 80, unit: 'm³', pay: 1500, use: 'Excavator',
+    text: 'Cut a channel from the river to the tank and let 80 m³ of water in. Open the river side last.',
+    open: ['Start at the tank and dig towards the river. The channel must be lower than the water. Leave the last metre of bank until the end.', 'Forty years ago Harilal stood here and made a promise.'],
+    close: ['The river turns, and the tank begins to fill. Then the first rain of the monsoon falls on Rampur, and nobody goes inside.', 'They paint a name on the first stone: Harilal Sagar. Under it they paint yours.', 'The promise is kept. The land is still yours to dig.'] },
+];

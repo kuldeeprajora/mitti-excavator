@@ -15,6 +15,8 @@ import { Loose } from './loose.js';
 import { Traffic } from './traffic.js';
 import { Car } from './car.js';
 import { Open, PRICE, rs } from './open.js';
+import { Finds } from './finds.js';
+import { STORY } from './story.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { N, HALF, LAKE, GAP, POND, PAD, HAUL, DRAIN, STOCK, LANE, DX, baseHeight } from './terrain.js';
 import { U, buildWorld, loadTextures, dataTextures } from './world.js';
@@ -61,7 +63,7 @@ const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store
 function fail(t) { $('#load p').textContent = tr(t); $('#load').classList.add('err'); }
 
 let car, places, traffic, open, sky, shifting = 0, loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
-let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], looseProps = null, loose = null, moved = 0;
+let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], looseProps = null, loose = null, finds = null, moved = 0;
 const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32, fd: 8.5, idle: 0 }, sm = { yaw: -.1, pitch: -.2, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), init: false };
 
 async function boot() {
@@ -121,13 +123,14 @@ async function boot() {
   });
   const reachOf=M.obst;M.obst=(x,y,z)=>Math.max(reachOf(x,y,z),mission==='free'?Math.max(places?places.obst(x,y,z):-9,car.obst(x,y,z)):-9);
   loose = new Loose({ scene, M, T, sound, detail: Q.detail, reach: Q.reach, state: () => open?.state || {}, fleet: () => fleetAll, traffic: () => traffic?.cars || [], places: () => places, player: current, eye: () => cam.position, free: () => mission === 'free', lamps: () => places?.lamps || [] }); for (const [n, p] of looseProps || []) loose.addProp(n, p);
-  open = new Open({ scene, store, worker, M, T, sky, sound, toast, trees: W.trees, get places() { return places; }, mission: () => mission, fleet: () => fleetAll, cars: () => traffic?.cars || [], current, put, arrived, home() { fleetAll.forEach((v, i) => put(v, ...HOME[i])); arrived(); }, freeze(v) { paused = v; } });
+  finds = new Finds({ scene, M, sound, toast, tr, loose: () => loose, open: () => open, player: current, eye: () => cam.position });
+  open = new Open({ finds, loose, scene, store, worker, M, T, sky, sound, toast, trees: W.trees, get places() { return places; }, mission: () => mission, fleet: () => fleetAll, cars: () => traffic?.cars || [], current, put, arrived, home() { fleetAll.forEach((v, i) => put(v, ...HOME[i])); arrived(); }, freeze(v) { paused = v; } });
   input = new Input($('#c'), onInput); document.body.classList.toggle('touch', input.touch); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   worker.onmessage = onSim;
   applyVideo(); addEventListener('resize', resize); await load('free'); booted = true; tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame);
   places = new Places(scene, renderer, Q.reach, Q.detail, W.trees); places.loose = loose; traffic = new Traffic(scene, renderer, Q.cars, Q.detail);
   if (early.length < FLEET.length) loadFleet(renderer, FLEET.slice(2)).then(late => [D, loader, roller].forEach((v, i) => v.attach(late[i]))).catch(console.warn);
-  window.__game = { car, open, get loose() { return loose; }, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
+  window.__game = { car, open, get loose() { return loose; }, get finds() { return finds; }, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
 }
 let fixed = false; const stats = { fps: 0 };
 function buildProps(P) {
@@ -148,7 +151,7 @@ const eu = new THREE.Vector3(0, 1, 0), qa = new THREE.Quaternion(), qb = new THR
 function placeProps(dt) { for (const p of props) { if (p.loose) continue; if (typeof p.fixed === 'number') { p.o.position.y = p.fixed; continue; } const g = M.h(p.x, p.z) - .02 + (p.up || 0), k = dt > .2 ? 1 : Math.min(1, dt * 6); p.vy = (p.vy || 0); if (p.o.position.y > g + .02) { p.vy += 9.8 * dt; p.o.position.y = Math.max(g, p.o.position.y - p.vy * dt); } else { p.vy = 0; p.o.position.y += (g - p.o.position.y) * k; } const e = .5, n = new THREE.Vector3(M.h(p.x - e, p.z) - M.h(p.x + e, p.z), 2 * e, M.h(p.x, p.z - e) - M.h(p.x, p.z + e)).normalize(); qa.setFromUnitVectors(eu, n); qb.setFromAxisAngle(eu, p.o.rotation0 ??= p.o.rotation.y); p.o.quaternion.slerp(qa.multiply(qb), k); } }
 
 let resetDone = null, booted = false;
-async function load(id) { if (open?.live) open.save(true); const saved = id === 'free' && open && booted ? await open.edits() : null; if (open) open.live = false; if (id !== 'free') { FAR.fresh(); sky.set(10); } T.zone = null; trails.reset(); foliageTimer = 0; mission = id; loose?.reset(); const m = MISSIONS[id]; lake = LAKE.level; $('#lake').value = lake; $('#lakeV').textContent = lake.toFixed(1) + ' m'; won = false; holdT = played = 0; deps = []; M.reset(m.start); T.reset(m.truck || TRUCK0); if (active) use(0, true); fx.clear(); sm.init = false; U.grade.value = id === 'pad' ? 1 : id === 'pave' ? 2 : id === 'stock' ? 3 : 0; ready = false; busy = true; resetId++; Object.assign(look, { yaw: 0, pitch: 0 }); worker.postMessage({ type: 'job', job: null }); worker.postMessage({ type: 'reset', id: resetId, opts: m.opts, save: saved }); return new Promise(r => resetDone = r); }
+async function load(id) { if (open?.live) open.save(true); const saved = id === 'free' && open && booted ? await open.edits() : null; if (open) open.live = false; if (id !== 'free') { FAR.fresh(); sky.set(10); } T.zone = null; trails.reset(); foliageTimer = 0; mission = id; finds?.clear(); loose?.reset(); const m = MISSIONS[id]; lake = LAKE.level; $('#lake').value = lake; $('#lakeV').textContent = lake.toFixed(1) + ' m'; won = false; holdT = played = 0; deps = []; M.reset(m.start); T.reset(m.truck || TRUCK0); if (active) use(0, true); fx.clear(); sm.init = false; U.grade.value = id === 'pad' ? 1 : id === 'pave' ? 2 : id === 'stock' ? 3 : 0; ready = false; busy = true; resetId++; Object.assign(look, { yaw: 0, pitch: 0 }); worker.postMessage({ type: 'job', job: null }); worker.postMessage({ type: 'reset', id: resetId, opts: m.opts, save: saved }); return new Promise(r => resetDone = r); }
 function onSim({ data: d }) {
   if (d.dump) { open.dumped(d.dump); return; }
   if (d.reset !== undefined) { if (d.reset !== resetId) { back = d.buf; return; } ready = true; shifting = 0; } else if (!ready) { back = d.buf; return; }
@@ -162,6 +165,7 @@ function onSim({ data: d }) {
     for(let j=cell(LANE.z0);j<cell(LANE.z1);j++) for(let i=cell(LANE.x0);i<cell(LANE.x1);i++){all++;if(buf.T2[(j*N+i)*4+2]>=LANE.done*255)count++;}
     compacted=count/all;
   }
+  if (d.dug?.got > 0 && mission === 'free') finds.dug(d.dug.firm);
   if (d.dug) { if (d.dug.got > 0) M.moisture = (M.load*M.moisture+Math.max(d.dug.moist||0,d.dug.got*M.film.y))/(M.load+d.dug.got); M.load += d.dug.got; M.wat = Math.max(0, M.wat + d.water); M.digRate = Math.min(4, (M.digRate || 0) + (d.dug.got + d.dug.shoved) * 4); if (d.dug.firm > .02 && Math.random() < .4) sound.hit(Math.min(.5, d.dug.firm * 6), 60 + Math.random() * 40); }
   if (d.reset !== undefined) { M.reset(MISSIONS[mission].start); T.reset(MISSIONS[mission].truck || TRUCK0); const own = i => mission === 'free' && open?.state.owned.includes(i); D.reset(wins()>0||own(2),mission==='pad');
     loader.reset(wins()>=2||own(3));roller.reset(wins()>=3||own(4));car.reset({x:HOME[5][0],z:HOME[5][1],yaw:HOME[5][2]});car.root.visible=mission==='free';
@@ -188,7 +192,7 @@ const objectives = {
   pave:'Compact the north lane',
   free: 'Villages, roads, contracts and 1 km of land'
 };
-function renderCards() { const d = store.get('done', {}); $('#cards').innerHTML = Object.entries(MISSIONS).map(([k, m], i) => `<button class="card" ${wins()<m.requires?'disabled':''} data-m="${k}"><small>${k==='free'?'∞':'0'+i}</small><b>${tr(m.name)}</b><em>${d[k] ? '✓ '+fmt(d[k]) : '›'}</em><span>${wins()<m.requires?tr('Unlock after {0} missions',m.requires):tr(objectives[k])}</span></button>`).join(''); }
+function renderCards() { const d = store.get('done', {}); $('#cards').innerHTML = Object.entries(MISSIONS).map(([k, m], i) => `<button class="card" ${wins()<m.requires?'disabled':''} data-m="${k}"><small>${k==='free'?'∞':'0'+i}</small><b>${tr(m.name)}</b><em>${d[k] ? '✓ '+fmt(d[k]) : '›'}</em><span>${wins()<m.requires?tr('Unlock after {0} missions',m.requires):tr(objectives[k])}</span></button>`+(k==='free'?`<button class="card story" data-m="story"><small>★</small><b>${tr('Story: The Water Promise')}</b><em>${open.state.story>=STORY.length?'✓':open.state.story+' / '+STORY.length}</em><span>${tr('Finish what your grandfather started')}</span></button>`:'')).join(''); }
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, CAMS = ['Cab view', 'Outside view', 'Bucket view'];
 function toast(t) { const e = $('#toast'); e.textContent = tr(t); e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1800); }
 const HOME = [[-3.7, 0, 0], [-11.6, 1.1, Math.PI], [-24, -4, 0], [16, 23, 0], [-19, -39, 0], [8, 45.5, 0]];
@@ -216,7 +220,7 @@ function use(i,quiet){
 }
 function showFleet(){
   document.querySelectorAll('#fleetMenu [data-vehicle]').forEach(b=>{const i=+b.dataset.vehicle,v=[M,T,D,loader,roller,car][i],need=i-1,free=mission==='free';b.hidden=i===5&&!free;b.classList.toggle('ghost',i!==active);b.querySelector('span').textContent=i===active?tr('Driving now'):v.unlocked===false?(free?tr(need>1?'Buy for {0} or finish {1} missions':'Buy for {0} or finish 1 mission',rs(PRICE[i]),need):tr(need>1?'Finish {0} missions':'Finish 1 mission',need)):'';});
-  $('#fleetMoney').textContent=mission==='free'?tr('You have {0}',rs(open.state.money)):'';$('#fleetMenu').hidden=false;
+  $('#fleetMoney').textContent=mission==='free'?tr('You have {0}',rs(open.state.coins)):'';$('#fleetMenu').hidden=false;
 }
 function pickFleet(i){
   const v=[M,T,D,loader,roller,car][i];
@@ -232,7 +236,7 @@ function cycleCam(){
   toast(active>=2 && camMode===2?'Tool view':CAMS[camMode]);
 }
 function setDrive(v, quiet) { input.drive = v; document.body.classList.toggle('drive', v); $('#bDrive').setAttribute('aria-pressed', v); if (!quiet) toast(v ? 'Driving: left stick moves the tracks' : 'Digging controls'); }
-function setPause(v) { if (mode !== 'play' || won===true) return; if (!$('#mapView').hidden) { open.close(); if (!v) return; } paused = v; const again = $('#bRetry'); delete again.dataset.sure; again.textContent = tr(mission === 'free' ? 'Start the world again' : 'Restart mission'); if (v) open.save(true); $('#pause').hidden = !v; }
+function setPause(v) { if (mode !== 'play' || won===true || !$('#story').hidden) return; if (!$('#mapView').hidden) { open.close(); if (!v) return; } paused = v; const again = $('#bRetry'); delete again.dataset.sure; again.textContent = tr(mission === 'free' ? 'Start the world again' : 'Restart mission'); if (v) open.save(true); $('#pause').hidden = !v; }
 function onInput(t, a, b) {
   if(!$('#settings').hidden){if(a==='Escape') closeSettings();return;}
   if(paused && a!=='Escape') return;
@@ -252,7 +256,7 @@ window.__back = () => {
   return true;
 };
 let fovAdd = 0; const toggleMute = () => { sound.mute(!sound.muted); store.set('mute', sound.muted); $('#bSound').setAttribute('aria-pressed', !sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); };
-document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle)pickFleet(+b.dataset.vehicle); if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(mission!=='free'&&wins()<2)use(active===2?1:2);else showFleet(); break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': if (mission === 'free') { if (b.dataset.sure) open.wipe(); else { b.dataset.sure = 1; b.textContent = tr('Tap again to erase the world'); } break; } case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if(b.dataset.vehicle)pickFleet(+b.dataset.vehicle); if (b.dataset.m === 'story') start('free').then(() => { $('#help').hidden = true; open.begin(); }); else if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': if(mission!=='free'&&wins()<2)use(active===2?1:2);else showFleet(); break; case 'closeFleet': $('#fleetMenu').hidden=true; break;  case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': if (mission === 'free') { if (b.dataset.sure) open.wipe(); else { b.dataset.sure = 1; b.textContent = tr('Tap again to erase the world'); } break; } case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad:'quarry',quarry:wins()>=2?'stock':'free',stock:wins()>=3?'pave':'free',pave:'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
 $('#lake').oninput = e => { lake = +e.target.value; $('#lakeV').textContent = lake.toFixed(1) + ' m'; };
 function fields(q) {
   $('#shadows').value=q.shadow;
@@ -289,7 +293,7 @@ function applyVideo(){
 // Language: English unless the player picks another one. It changes at once, everywhere.
 $('#langs').innerHTML=Object.entries(LANGS).map(([k,l])=>`<option value="${k}">${l.name}</option>`).join('');
 $('#langs').onchange=e=>{store.set('lang',e.target.value);setLang(e.target.value);};
-onLang(()=>{$('#langs').value=lang();if(!M||!open)return;renderCards();use(active,true);if(mission==='free')open.panel();else{$('#mName').textContent=tr(MISSIONS[mission].name);$('#brief').textContent=tr(MISSIONS[mission].brief);}if(!$('#settings').hidden)$('#settingsNote').textContent=tr(mode==='play'?'Change the overall preset from the mission list. Other settings apply immediately.':'Changing the overall preset reloads the site.');$('#bRetry').textContent=tr(mission==='free'?'Start the world again':'Restart mission');});
+onLang(()=>{$('#langs').value=lang();if(!M||!open)return;renderCards();use(active,true);if(mission==='free'){open.panel();if(open.told)open.tell(...open.told);open.post();}else{$('#mName').textContent=tr(MISSIONS[mission].name);$('#brief').textContent=tr(MISSIONS[mission].brief);}if(!$('#settings').hidden)$('#settingsNote').textContent=tr(mode==='play'?'Change the overall preset from the mission list. Other settings apply immediately.':'Changing the overall preset reloads the site.');$('#bRetry').textContent=tr(mission==='free'?'Start the world again':'Restart mission');});
 setLang(store.get('lang','en'));
 $('#settingsOpen').onclick=$('#pauseSettings').onclick=openSettings;
 $('#cancelSettings').onclick=closeSettings;
@@ -362,7 +366,7 @@ function tickGame(dt) {
     loader.update(dt,active===3?inp:Z,fx);roller.update(dt,active===4?inp:Z,fx);if(mission==='free'){car.update(dt,active===5?inp:Z);if(car.crash>3)sound.hit(Math.min(1,car.crash/12),70);}
     trails.update(M,T,D,loader);
     if (falling.length) { for (const t of falling) { t.fall = Math.min(1.52, t.fall + dt * (.15 + t.fall * 1.6)); if (t.fall >= 1.52) t.gone = (t.gone || 0) + dt; } falling = falling.filter(t => (t.gone || 0) < .5); W.trees.write(); }
-    places?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), Math.min(1, Math.max(0, (sky.dark - .3) * 2.2)), current()); if (mission === 'free') traffic?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), [M,T,D,loader,roller,car].filter(v => v.unlocked !== false), d => d < 60 && sound.horn(1 - d / 60)); if (on && mission === 'free') open.update(dt, metrics);
+    places?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), Math.min(1, Math.max(0, (sky.dark - .3) * 2.2)), current()); if (mission === 'free') traffic?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), [M,T,D,loader,roller,car].filter(v => v.unlocked !== false), d => d < 60 && sound.horn(1 - d / 60)); if (on && mission === 'free') { open.update(dt, metrics); finds.update(dt); }
     if((loader.unlocked||mission==='free') && $('#bDozer').textContent!==tr('Fleet'))$('#bDozer').textContent=tr('Fleet');
     foliageTimer -= dt;
     if (foliageTimer <= 0) { refreshFerns?.(M, cam.position); foliageTimer = .25; }
