@@ -12,6 +12,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
   page.on('pageerror',console.error);
   page.on('requestfailed',r=>console.log(r.url(),r.failure()));
   try{
+    await page.setViewportSize({width:640,height:400});
     await page.evaluate(()=>localStorage.setItem('mitti.q','low'));
     await page.reload({waitUntil:'domcontentloaded',timeout:90000});
     await page.waitForFunction(()=>window.__game?.M.tip,undefined,{timeout:100000,polling:500});

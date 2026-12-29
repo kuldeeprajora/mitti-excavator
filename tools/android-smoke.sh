@@ -2,6 +2,7 @@
 set -euo pipefail
 trap 'adb logcat -d >evidence/logcat.txt; adb exec-out screencap -p >evidence/final.png; grep -Ei "chromium.*CONSOLE|AndroidRuntime.*Exception" evidence/logcat.txt | tail -30 || true' EXIT
 adb install game.apk
+adb shell wm size 720x1280
 adb shell wm density 220
 adb shell am start -W -n com.kuldeeprajora.mitti/.MainActivity
 touchbutton(){
