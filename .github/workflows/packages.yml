@@ -1,0 +1,39 @@
+name: Build offline apps
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          mkdir packaging/windows/game
+          cp -R index.html style.css assets js vendor packaging/windows/game/
+          sed -i '/fonts.gstatic.com/d' packaging/windows/game/index.html
+      - if: runner.os == 'Linux'
+        working-directory: packaging/android
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          bash build.sh
+      - if: runner.os == 'Windows'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: runner.os == 'Windows'
+        working-directory: packaging/windows
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win portable --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mitti-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            packaging/android/Mitti-Android.apk
+            packaging/windows/dist/Mitti-Windows.exe
