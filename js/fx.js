@@ -10,15 +10,44 @@ export class FX {
     this.pts = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, vertexShader: 'attribute vec4 k; uniform vec2 res; varying vec4 vK; varying float vZ; void main(){vK=k;vec4 m=viewMatrix*vec4(position,1.);vZ=-m.z;gl_Position=projectionMatrix*m;gl_PointSize=min(260.,k.x*projectionMatrix[1][1]*res.y*.5/max(.2,vZ));}',
       fragmentShader: COMMON + 'uniform sampler2D depthTex; uniform vec2 res,nf; varying vec4 vK; varying float vZ; void main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);if(r>1.)discard;float z=texture2D(depthTex,gl_FragCoord.xy/res).r*2.-1.;float sd=2.*nf.x*nf.y/(nf.y+nf.x-z*(nf.y-nf.x));float n=vn(p*2.2+vK.w*50.)*.6+vn(p*5.+vK.w*90.)*.4;float a=vK.y*(1.-r)*smoothstep(.15,.7,n+(1.-r)*.45)*clamp((sd-vZ)/(vK.x*.6+.02),0.,1.)*smoothstep(.4,1.2,vZ);vec3 c=mix(vec3(.80,.85,.88),vec3(.34,.25,.17),vK.z)*(sunCol*.27+amb*.42);gl_FragColor=vec4(fogIt(c,vZ),a);}' })); this.pts.frustumCulled = false; this.pts.layers.set(1); this.pts.renderOrder = 4; scene.add(this.pts); this.budget = 0; this.wbud = 0;
   }
-  clear() { this.c.length = this.p.length = this.dep.length = 0; }
+  clear() { this.wbud = this.budget = 0; this.c.length = this.p.length = this.dep.length = 0; }
   puff(x, y, z, vx, vy, vz, size, a, brown, life, grow = 1, water = 0) { if (this.p.length < this.pn) this.p.push([x, y, z, vx, vy, vz, size, a, brown, 0, life, R(), grow, water]); else if (water) this.dep.push([x, z, water, 1]); }
-  spill(a, b, vol, v, q = .0045) { this.budget += vol; while (this.budget > 0) { const m = Math.min(this.budget, q * (.5 + R())); this.budget -= m; const t = R(), x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, z = a[2] + (b[2] - a[2]) * t; if (this.c.length >= this.n) { this.c[R() * this.c.length | 0][6] += m; continue; } this.c.push([x + (R() - .5) * .3, y + (R() - .3) * .25, z + (R() - .5) * .3, v[0] * .5 + (R() - .5) * .7, v[1] * .4 - R() * .8, v[2] * .5 + (R() - .5) * .7, m, .025 + .075 * R() ** 2.2, R() * 6, R() * 6, 3 + R() * 6, 0]); if (m < .0004) break; if (R() < .10) this.puff(x, y - .2, z, v[0] * .3 + (R() - .5), -1 - R(), v[2] * .3 + (R() - .5), .5, .13, 1, 1.3, 1.6); } }
+  spill(a,b,vol,v,q=.003,wet=0) {
+    let left=vol;
+    while (left>0) {
+      const m=Math.min(left,q*(.18+1.7*R()**2));
+      left-=m;
+      const t=R(), x=a[0]+(b[0]-a[0])*t, y=a[1]+(b[1]-a[1])*t, z=a[2]+(b[2]-a[2])*t;
+      // Merge only with the most recent nearby emission under particle pressure.
+      if (this.c.length>=this.n) {
+        const last=this.c[this.c.length-1];
+        if (Math.hypot(last[0]-x,last[1]-y,last[2]-z)<1.6) last[6]+=m;
+        else this.dep.push([x,z,m]);
+        continue;
+      }
+      const radius=Math.cbrt(m*.31), scatter=(1-.65*wet)*.68;
+      this.c.push([x+(R()-.5)*.12,y+R()*.08,z+(R()-.5)*.12,
+        v[0]*.78+(R()-.5)*scatter,v[1]*.75-.18-R()*.48,v[2]*.78+(R()-.5)*scatter,
+        m,radius,R()*6,R()*6,3+R()*7,0,wet]);
+      if (R()<.045*(1-wet)) this.puff(x,y,z,v[0]*.35,-.6-R(),v[2]*.35,.32,.09,1,.9,1.3);
+    }
+  }
   pour(p, M, vol, v, p2) { this.wbud += vol; const q = .004; const dx = p2[0] - p[0], dy = p2[1] - p[1], dz = p2[2] - p[2]; let n = 0; while (this.wbud > q && n++ < 40) { this.wbud -= q; const t = R() * 2 - 1; this.puff(p[0] + dx * t, p[1] + dy * t, p[2] + dz * t, v[0] * .5 + (R() - .5) * .3, v[1] * .3 - .3, v[2] * .5 + (R() - .5) * .3, .10 + R() * .10, .5, .12, 3, .4, q); } if (n > 40) { this.dep.push([p[0], p[2], this.wbud, 1]); this.wbud = 0; } }
   update(dt, h, T0, T1, cam, focus, q) {
     const m = new THREE.Matrix4(), e = new THREE.Euler(), qt = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(); let k = 0;
-    for (const c of this.c) { c[4] -= 9.81 * dt; c[0] += c[3] * dt; c[1] += c[4] * dt; c[2] += c[5] * dt; if (this.catch && this.catch(c)) { c[6] = -1; continue; } const g = h(c[0], c[2]), w = h(c[0], c[2], 3) > .05 ? h(c[0], c[2], 1) : -99;
+    for (const c of this.c) { // Substeps prevent a clod tunnelling through the truck floor at low FPS.
+      const steps = Math.max(1,Math.ceil(dt*(Math.abs(c[4])+1)/.09));
+      const hdt=dt/steps;
+      for(let step=0;step<steps;step++){
+        c[4]-=9.81*hdt; c[0]+=c[3]*hdt; c[1]+=c[4]*hdt; c[2]+=c[5]*hdt;
+        if(this.catch?.(c)){c[6]=-1;break;}
+      }
+      if(c[6]<0) continue;
+      const g = h(c[0], c[2]), w = h(c[0], c[2], 3) > .05 ? h(c[0], c[2], 1) : -99;
       if (w > c[1] && !c[11]) { c[11] = 1; const n = R() < .5 ? 2 : 1; for (let i = 0; i < n; i++) this.puff(c[0], w + .03, c[2], (R() - .5) * 1.3, 1 + R() * 2.2, (R() - .5) * 1.3, .10 + c[7] * 2.2, .55, .25, .55, 1.5); c[3] *= .3; c[4] *= .3; c[5] *= .3; } if (c[11]) c[4] = Math.max(c[4], -1.6);
-      if (c[1] < g + c[7] * .3) { if (c[10] > 0 && c[4] < -2.2 && R() < .35 && !c[11]) { c[4] *= -.18; c[3] = c[3] * .4 + (R() - .5) * 1.4; c[5] = c[5] * .4 + (R() - .5) * 1.4; c[1] = g + .05; c[10] = 0; } else { this.dep.push([c[0], c[2], c[6]]); c[6] = -1; continue; } }
+      if (c[1] < g + c[7] * .3) { if (c[10] > 0 && c[4] < -2.2 && R() < .42*(1-c[12]) && !c[11]) { c[4] *= -.18; c[3] = c[3] * .4 + (R() - .5) * 1.4; c[5] = c[5] * .4 + (R() - .5) * 1.4; c[1] = g + .05; c[10] = 0; } else { if(!c[11] && c[4]<-3 && R()<.13*(1-c[12]) && h(c[0],c[2],3)<.01)
+          this.puff(c[0],g+.08,c[2],c[3]*.3,.32,c[5]*.3,.5,.18,1,.85,1.7);
+        this.dep.push([c[0], c[2], c[6]]); c[6] = -1; continue; } }
       c[8] += c[10] * dt; P.set(c[0], c[1], c[2]); m.compose(P, qt.setFromEuler(e.set(c[8], c[9] + c[8] * .6, 0)), S.setScalar(c[7])); this.mesh.setMatrixAt(k++, m); }
     this.c = this.c.filter(c => c[6] >= 0); this.mesh.count = k; this.mesh.instanceMatrix.needsUpdate = true;
     // spray from fast, broken water

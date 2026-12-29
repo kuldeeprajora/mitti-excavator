@@ -77,7 +77,7 @@ export class Machine {
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x4a4334, roughness: .08, metalness: 0, transparent: false })); this.bucketG.add(this.water);
     this.M = new THREE.Matrix4(); this.v = new THREE.Vector3(); this.reset({ x: 0, z: 0, yaw: 0 });
   }
-  reset({ x, z, yaw }) { Object.assign(this, { x, z, yaw, y: 1.2, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, swing: 0, boom: .62, stick: -1.75, bucket: -.9, w: { swing: 0, boom: 0, stick: 0, bucket: 0 }, tv: [0, 0], load: 0, wat: 0, rpm: 800, strain: 0, jack: 0, digs: [], edge: null, digging: 0, spilling: 0, hyd: 0, fuel: 1, stuck: 0, depth: 0, collided: false }); this.film.set(0,0); this.warm = 0; }
+  reset({ x, z, yaw }) { Object.assign(this, { x, z, yaw, y: 1.2, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, swing: 0, boom: .62, stick: -1.75, bucket: -.9, w: { swing: 0, boom: 0, stick: 0, bucket: 0 }, tv: [0, 0], load: 0, wat: 0, rpm: 800, strain: 0, jack: 0, digs: [], edge: null, digging: 0, spilling: 0, hyd: 0, fuel: 1, stuck: 0, depth: 0, collided: false }); this.moisture = this.discharge = this.cutDepth = this.digRate = 0; this.film.set(0,0); this.warm = 0; }
   plane(boom = this.boom, stick = this.stick, bucket = this.bucket) { const a = boom, b = a + stick, c = b + bucket, p = [FOOT[0] + LB * cos(a), FOOT[1] + LB * sin(a)], q = [p[0] + LS * cos(b), p[1] + LS * sin(b)]; return { a, b, c, p, q, at: (x, y) => { const r = rot(c, x, y); return [q[0] + r[0], q[1] + r[1]]; } }; }
   houseMatrix(swing = this.swing) { this.root.position.set(this.x, this.y, this.z); this.root.rotation.set(this.roll, this.yaw, this.pitch, 'YZX'); this.root.updateMatrix(); return this.M.copy(this.root.matrix).multiply(new THREE.Matrix4().makeRotationY(swing)); }
   h(x, z, ch = 0) { const T = this.T0; if (!T) return 0; const gx = cl((x + HALF) / DX - .5, 0, N - 1.01), gz = cl((z + HALF) / DX - .5, 0, N - 1.01), i = gx | 0, j = gz | 0, a = gx - i, b = gz - j, k = (j * N + i) * 4 + ch, s = N * 4; return (T[k] * (1 - a) + T[k + 4] * a) * (1 - b) + (T[k + s] * (1 - a) + T[k + s + 4] * a) * b; }
@@ -131,7 +131,22 @@ export class Machine {
     this.film.y = immersed ? 1 : this.film.y*Math.exp(-dt*.105);
     this.spilling *= .85; let ex = this.load + this.wat - max(this.cap, dep > .06 ? VMAX : 0); const low = PROF[0][0] * ux + PROF[0][1] * uy < 1.6 * ux ? [.2, -.08] : [1.62, -.02];
     if (this.wat > 0 && !under) { const q = min(this.wat, (max(0, this.load + this.wat - this.level(ux, uy)) * 5 + .035) * dt); this.wat -= q; ex -= q; fx.pour(W(f.at(...low), 0), M, q, v, W(f.at(...low), .7)); }
-    if (ex > .002 && this.load > 0) { const q = min(this.load, ex, (.25 + ex * 2.2) * dt); this.load -= q; this.spilling = min(1, this.spilling + q * 12); fx.spill(W(f.at(...low), -.66), W(f.at(...low), .66), q, v); } if (this.load < .004 && this.cap < .1) this.load = 0;
+    // Granular flow builds up over a short interval. Wet soil sticks longer,
+    // releases in larger clumps and creates much less airborne dust.
+    if (immersed && this.load > 0) this.moisture = min(1,this.moisture+dt*2);
+    const wetLoad = this.moisture;
+    const excess = min(this.load,max(0,ex));
+    const flow = excess > 0 ? (.22+2.9*Math.sqrt(excess))*(1-.46*wetLoad) : 0;
+    this.discharge += (flow-this.discharge)*(1-Math.exp(-dt/(.08+.14*wetLoad)));
+    if (excess > 0) {
+      const amount = min(excess,this.discharge*dt);
+      this.load -= amount;
+      this.spilling = min(1,this.spilling+amount*12);
+      const sign = low[0] > 1 ? 1 : -1;
+      const velocity = v.map((speed,i)=>cl(speed,-6,6)+ax[i]*sign*Math.sqrt(excess)*.85);
+      fx.spill(W(f.at(...low),-.66),W(f.at(...low),.66),amount,velocity,.0017+.003*wetLoad,wetLoad);
+    }
+    if (this.load<=0) this.moisture=0;
     this.strain += ((min(1, pw * .8 + this.digging * .5 + jack * .5)) - this.strain) * min(1, dt * 5); this.hyd += (min(1, pw) - this.hyd) * min(1, dt * 7); this.rpm += (1640 - this.strain * 190 + sin(this.warm * 9) * 4 - this.rpm) * min(1, dt * 2.5); this.fuel = max(.05, this.fuel - dt * (.00002 + this.strain * .00006));
     this.pose(dt, inp, f, ux, uy);
   }

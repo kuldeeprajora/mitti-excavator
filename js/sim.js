@@ -154,15 +154,22 @@ export class Sim {
     const { B, S, H, W, dist, comp } = this; let got = 0, shoved = 0, firm = 0;
     const mv = Math.max(Math.hypot(c.a[0] - p.a[0], c.a[1] - p.a[1], c.a[2] - p.a[2]), Math.hypot(c.b[0] - p.b[0], c.b[1] - p.b[1], c.b[2] - p.b[2]));
     if (mv > 1.5) return; const nt = Math.max(1, Math.ceil(mv / (DX * .5))), wd = Math.hypot(c.a[0] - c.b[0], c.a[2] - c.b[2]), nw = Math.ceil(wd / (DX * .5));
-    const maxCut = Math.max(.02, mv * 1.6); // cannot remove more height than the edge travelled
+    // Limit penetration once per cell per sweep, independent of edge sampling density.
+    if (mv < 1e-6) return;
+    const remaining = new Map();
     for (let t = 1; t <= nt; t++) for (let w = 0; w <= nw; w++) {
       const s = t / nt, q = w / nw; const L = n => { const a = p.a[n] + (c.a[n] - p.a[n]) * s, b = p.b[n] + (c.b[n] - p.b[n]) * s; return a + (b - a) * q; };
       const x = L(0), y = L(1), z = L(2), i = Math.floor((x + HALF) / DX), j = Math.floor((z + HALF) / DX); if (i < 4 || j < 4 || i > N - 5 || j > N - 5) continue;
-      const k = j * N + i; let cut = H[k] - y; if (cut <= 0) continue; if (cut > maxCut * 6) cut = maxCut * 6;
+      const k = j * N + i; let cut = H[k] - y; if (cut <= 0) continue; const resistance = this.str[k]*(1+.65*comp[k])*(1-.2*this.wet[k]);
+      const budget = remaining.get(k) ?? (mv*(S[k]>.06 ? 3.4 : 1.9/resistance));
+      cut = Math.min(cut,budget);
+      if (cut<=0) continue;
+      remaining.set(k,budget-cut);
       const l = Math.min(S[k], cut), f = cut - l; S[k] -= l; B[k] -= f; H[k] -= cut; dist[k] = 1; comp[k] = 0; this.wake(k);
       const v = cut * A; firm += f * A; const take = collect ? Math.min(v, room - got) : 0; got += take; const rest = v - take;
-      if (rest > 0) { shoved += rest; this.deposit(x + push[0] * (.35 + .5 * Math.random()), z + push[1] * (.35 + .5 * Math.random()), rest); }
-      if (W[k] > .02) this.M[k] += .004;
+      if (rest > 0) { shoved += rest; const r = .35 + .45 * Math.random();
+        if (!this.deposit(x + push[0]*r,z + push[1]*r,rest)) this.deposit(x,z,rest); }
+      if (W[k] > .02) this.F[k] = Math.min(1,this.F[k]+.04);
     }
     out.got += got; out.shoved += shoved; out.firm += firm;
   }
