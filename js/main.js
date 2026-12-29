@@ -15,8 +15,14 @@ import { Sound } from './audio.js';
 import { Input } from './input.js';
 const $ = s => document.querySelector(s), cl = (x, a, b) => Math.max(a, Math.min(b, x));
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('mitti.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('mitti.' + k, JSON.stringify(v)); } catch { } } };
-const phone = matchMedia('(pointer:coarse)').matches, level = new URLSearchParams(location.search).get('q') || store.get('q', phone ? 'low' : 'high');
-const Q = { high: { grass: 38000, clods: 20000, trees: 900, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 1500, points: 2400, spray: 90, max: 1.25 }, medium: { grass: 24000, clods: 14000, trees: 650, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 900, points: 1500, spray: 55, max: 1 }, low: { grass: 9000, clods: 6000, trees: 380, msaa: 2, ao: false, shadow: 1024, ssr: 0, debris: 500, points: 700, spray: 25, max: 1 } }[level] || {};
+const phone = matchMedia('(pointer:coarse)').matches, requested = new URLSearchParams(location.search).get('q') || store.get('q', phone ? 'low' : 'high');
+const level=['high','medium','low'].includes(requested)?requested:'medium';
+const presets = { high: { grass: 38000, clods: 20000, trees: 900, msaa: 4, ao: true, shadow: 4096, ssr: 1, debris: 1500, points: 2400, spray: 90, max: 1.25 }, medium: { grass: 24000, clods: 14000, trees: 650, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 900, points: 1500, spray: 55, max: 1 }, low: { grass: 9000, clods: 6000, trees: 380, msaa: 2, ao: false, shadow: 1024, ssr: 0, debris: 500, points: 700, spray: 25, max: 1 } };
+const Q={...presets[level]};
+const preferences=store.get('video.'+level,{});
+Q.shadow=preferences.shadow||Q.shadow;
+Q.ao=preferences.ao??Q.ao;
+Q.ssr=preferences.ssr??Q.ssr;
 U.ssr.value = Q.ssr;
 const trails = new Trails(Q.ao ? 2048 : 1024);
 U.trails = { value: trails.map };
@@ -34,7 +40,7 @@ let renderer; try { renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antial
 renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
 if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) fail('This device cannot render the HDR lighting this game needs.');
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .06, 900); scene.add(cam); scene.fog = new THREE.FogExp2(0xffffff, .0026); scene.fog.color.copy(U.fogCol.value);
-const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.value); sun.castShadow = true; sun.shadow.mapSize.setScalar(Q.shadow); Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 130 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; sun.shadow.radius = 2.2; scene.add(sun, sun.target);
+const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.value); sun.castShadow = true; sun.shadow.mapSize.setScalar(Q.shadow); Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 130 }); sun.shadow.bias = -.00024; sun.shadow.normalBias = .024; sun.shadow.radius = 2.2; scene.add(sun, sun.target);
 const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store.get('mute', false);
 function fail(t) { $('#load p').textContent = t; $('#load').classList.add('err'); }
 
@@ -65,7 +71,7 @@ async function boot() {
   D.bump=(...args)=>bd.some(test=>test(...args));
   input = new Input($('#c'), onInput); document.body.classList.toggle('touch', input.touch); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   worker = new Worker('js/worker.js', { type: 'module' }); worker.onerror = e => fail('The physics engine could not start: ' + (e.message || 'worker error')); worker.onmessage = onSim;
-  resize(); addEventListener('resize', resize); await load('free'); tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame); window.__game = { get M() { return M; }, get T() { return T; }, get D() {return D;}, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
+  applyVideo(); addEventListener('resize', resize); await load('free'); tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame); window.__game = { get M() { return M; }, get T() { return T; }, get D() {return D;}, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
 }
 let fixed = false; const stats = { fps: 0 };
 function setupSky(t) { // turn the panorama so the sun sits behind the cab, tame the sun disc, give the ground side a soil tint
@@ -137,15 +143,65 @@ function cycleCam(){
   toast(active===2 && camMode===2?'Blade view':CAMS[camMode]);
 }
 function setDrive(v, quiet) { input.drive = v; document.body.classList.toggle('drive', v); $('#bDrive').setAttribute('aria-pressed', v); if (!quiet) toast(v ? 'Driving: left stick moves the tracks' : 'Digging controls'); }
-function setPause(v) { if (mode !== 'play' || won) return; paused = v; $('#pause').hidden = !v; }
+function setPause(v) { if (mode !== 'play' || won===true) return; paused = v; $('#pause').hidden = !v; }
 function onInput(t, a, b) {
+  if(!$('#settings').hidden){if(a==='Escape') closeSettings();return;}
+  if(paused && a!=='Escape') return;
   if (t === 'look') { const k = .0042; look.idle = 0; if (mode !== 'play') return; if (camMode === 0) { look.yaw = cl(look.yaw - a * k, -2.6, 2.6); look.pitch = cl(look.pitch - b * k, -.9, .8); } else if (camMode === 1) { look.oy -= a * k; look.op = cl(look.op + b * k, -.05, 1.4); } else { look.fy -= a * k; look.fp = cl(look.fp + b * k, .02, 1.4); } }
   else if (t === 'zoom') { if (camMode === 1) look.dist = cl(look.dist + a * 1.5, 6, 32); else if (camMode === 2) look.fd = cl(look.fd + a * 1.5, 3, 24); else fovAdd = cl(fovAdd + a * 6, -28, 16); }
   else if (t === 'key' && mode === 'play') { if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if(a==='KeyB') use(active===2?0:2); else if (a === 'KeyT') use(active?0:1); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') start(mission); else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
 }
 let fovAdd = 0; const toggleMute = () => { sound.mute(!sound.muted); store.set('mute', sound.muted); $('#bSound').setAttribute('aria-pressed', !sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); };
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.start(); b.blur(); if (b.dataset.m) start(b.dataset.m); switch (b.id) { case 'bCam': cycleCam(); break; case 'bDozer': use(active===2?1:2); break; case 'bSwitch': use(active?0:1); break; case 'bDrive': setDrive(!input.drive); break; case 'bPause': setPause(true); break; case 'bSound': toggleMute(); break; case 'bHelp': case 'bHelp2': $('#help').hidden = false; break; case 'bHelpX': $('#help').hidden = true; break; case 'bResume': setPause(false); break; case 'bRetry': case 'bAgain': start(mission); break; case 'bMenu': case 'bMenu2': menu(); break; case 'bNext': start({ dam: 'haul', haul: 'canal', canal: 'pad', pad: 'free' }[mission]); break; case 'bStay': won = 'stay'; $('#win').hidden = true; break; } });
-$('#lake').oninput = e => { lake = +e.target.value; $('#lakeV').textContent = lake.toFixed(1) + ' m'; }; $('#quality').value = level; $('#quality').onchange = e => { store.set('q', e.target.value); const u = new URL(location.href); u.searchParams.delete('q'); location.href = u; };
+$('#lake').oninput = e => { lake = +e.target.value; $('#lakeV').textContent = lake.toFixed(1) + ' m'; };
+function fields(q) {
+  $('#shadows').value=q.shadow;
+  $('#ao').checked=q.ao;
+  $('#reflections').checked=!!q.ssr;
+  $('#exposure').value=q.exposure??1;
+  $('#resolution').value=q.resolution??0;
+}
+function openSettings(){
+  $('#settings').hidden=false;
+  $('#quality').value=level;
+  $('#quality').disabled=mode==='play';
+  $('#settingsNote').textContent=mode==='play'?'Change the overall preset from the mission list. Other settings apply immediately.':'Changing the overall preset reloads the site.';
+  fields({...Q,...preferences});
+  $('#shadows').focus();
+}
+function closeSettings(){
+  $('#settings').hidden=true;
+  $(mode==='play'?'#pauseSettings':'#settingsOpen').focus();
+}
+function applyVideo(){
+  fixed=!!preferences.resolution;
+  scale=preferences.resolution||Math.min(devicePixelRatio,Q.max);
+  pipe.fin.uniforms.exposure.value=preferences.exposure??1;
+  pipe.cp.uniforms.aoOn.value=Q.ao?1:0;
+  U.ssr.value=Q.ssr;
+  if(sun.shadow.mapSize.x!==Q.shadow){
+    sun.shadow.map?.dispose();
+    sun.shadow.map=null;
+    sun.shadow.mapSize.setScalar(Q.shadow);
+  }
+  resize();
+}
+$('#settingsOpen').onclick=$('#pauseSettings').onclick=openSettings;
+$('#cancelSettings').onclick=closeSettings;
+$('#quality').onchange=e=>fields(presets[e.target.value]);
+$('#applySettings').onclick=()=>{
+  const next=$('#quality').value;
+  const settings={shadow:+$('#shadows').value,ao:$('#ao').checked,ssr:+$('#reflections').checked,
+    exposure:+$('#exposure').value,resolution:+$('#resolution').value};
+  store.set('video.'+next,settings);
+  store.set('q',next);
+  if(next!==level){
+    const url=new URL(location.href);url.searchParams.set('q',next);location.replace(url);return;
+  }
+  Object.assign(preferences,settings);
+  Object.assign(Q,settings);
+  applyVideo();closeSettings();
+};
 document.addEventListener('visibilitychange', () => { if (document.hidden) { setPause(true); sound.x && sound.x.suspend(); } else if (sound.x) sound.x.resume(); });
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(Math.round(w * scale), Math.round(h * scale), false); pipe.size(w * scale, h * scale); cam.aspect = w / h; cam.updateProjectionMatrix(); }
 
@@ -225,7 +281,7 @@ let stuckT = 0, last = 0, ft = 16, fc = 0;
 function frame(t) {
   requestAnimationFrame(frame); const raw = Math.min(250, t - last || 16); last = t; const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
   U.eye.value.copy(cam.position); const FV = current(); if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, 0, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
-  renderer.info.reset(); pipe.render(scene, cam); stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
+  renderer.info.reset(); pipe.render(scene, cam, sun); stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
   ft += (raw - ft) * .05; stats.fps = 1000 / ft; if (!fixed && ++fc > 90 && !document.hidden) { fc = 0; const lo = .5, hi = Math.min(devicePixelRatio, Q.max); if (ft > 23 && scale > lo) { scale = Math.max(lo, scale * .86); resize(); } else if (ft < 17.4 && scale < hi && (stats.up = (stats.up || 0) + 1) > 4) { stats.up = 0; scale = Math.min(hi, scale * 1.08); resize(); } }
 }
 $('#bSound').setAttribute('aria-pressed', !sound.muted);

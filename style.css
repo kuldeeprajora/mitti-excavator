@@ -75,3 +75,17 @@ kbd{font:600 15px/1 var(--f);display:inline-block;min-width:24px;text-align:cent
   .card small,.card em{grid-row:1}
 }
 #map{position:absolute;right:16px;bottom:86px;border:1px solid #ffffff44;border-radius:10px;width:min(16vw,156px)} .touch #map{bottom:auto;top:70px}@media(max-width:760px){.touch #map{top:160px}}
+@font-face{font-family:"Barlow Condensed";font-weight:500;src:url(vendor/fonts/Medium.ttf)}
+@font-face{font-family:"Barlow Condensed";font-weight:600;src:url(vendor/fonts/SemiBold.ttf)}
+@font-face{font-family:"Barlow Condensed";font-weight:700;src:url(vendor/fonts/Bold.ttf)}
+#settings .box{width:min(420px,100%);max-height:94vh;overflow:auto;background:#15191c}
+#settings label{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #ffffff16;padding-bottom:8px}
+#settings select{padding:8px;width:130px}
+#settings input{accent-color:#f58c2b;width:126px}
+#settings input[type=checkbox]{width:22px;height:22px}
+#settings p{color:var(--dim);font-size:16px}
+#settings .row{margin:0;justify-content:space-between}
+#settingsOpen{background:#e36b19}
+@media(max-width:1050px){#btns{width:53vw;flex-wrap:wrap;justify-content:flex-end;gap:5px}#btns button{padding:9px;font-size:15px}#keys{display:none}}
+@media(max-width:760px){#btns{width:40vw}}
+@media(max-height:520px){.modal .box{max-height:92vh;overflow:auto}}

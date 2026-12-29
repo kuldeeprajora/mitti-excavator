@@ -22,9 +22,11 @@ export class Pipeline {
   }
   size(w, h) { w = Math.max(2, w | 0); h = Math.max(2, h | 0); this.w = w; this.h = h; this.A.setSize(w, h); this.B.setSize(w, h); this.O.setSize(w >> 1, h >> 1); this.bl.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1)))); U.res.value.set(w, h); }
   pass(m, t) { this.fsq.material = m; this.r.setRenderTarget(t); this.r.render(this.sc, this.cam); }
-  render(scene, cam) {
+  render(scene, cam, sun) {
     const r = this.r; U.proj.value.copy(cam.projectionMatrix); U.projI.value.copy(cam.projectionMatrixInverse); U.vMat.value.copy(cam.matrixWorldInverse); U.nf.value.set(cam.near, cam.far);
     r.autoClear = true; cam.layers.set(0); r.setRenderTarget(this.A); r.render(scene, cam);
+    U.sunDepth.value=sun.shadow.map.texture;
+    U.sunMatrix.value.copy(sun.shadow.matrix);
     r.shadowMap.autoUpdate = false; r.autoClear = false;
     if (this.q.ao) { this.ao.uniforms.d.value = this.A.depthTexture; this.pass(this.ao, this.O); }
     const c = this.cp.uniforms; c.c.value = this.A.texture; c.d.value = this.A.depthTexture; c.o.value = this.O.texture; this.pass(this.cp, this.B);

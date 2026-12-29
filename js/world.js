@@ -4,6 +4,7 @@ import { N, DX, HALF, baseHeight, disturbed, noise, fbm, PAD } from './terrain.j
 const SPAN = N * DX;
 export const U = { // uniforms shared by every material
   time: { value: 0 }, T0: { value: null }, T1: { value: null }, T2: { value: null }, tD: { value: null }, tN: { value: null }, tW: { value: null }, tSky: { value: null }, skyOff: { value: 0 },
+  sunDepth: {value:null}, sunMatrix: {value:new THREE.Matrix4()},
   sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(3.6, 3.25, 2.75) }, amb: { value: new THREE.Color(.55, .66, .8) }, fogCol: { value: new THREE.Color(.62, .72, .83) }, fogD: { value: .0032 },
   sceneTex: { value: null }, depthTex: { value: null }, res: { value: new THREE.Vector2() }, proj: { value: new THREE.Matrix4() }, projI: { value: new THREE.Matrix4() }, vMat: { value: new THREE.Matrix4() }, nf: { value: new THREE.Vector2(.08, 900) },
   focus: { value: new THREE.Vector3() }, eye: { value: new THREE.Vector3() }, tO: { value: null }, grade: { value: 0 }, ssr: { value: 1 },
@@ -170,7 +171,21 @@ export function buildWorld(scene, tx, q) {
   { const m = new THREE.ShaderMaterial({ uniforms: U, side: THREE.DoubleSide, transparent: true, depthWrite: true, vertexShader: COMMON + `varying vec3 vP; varying vec3 vN; varying float vVz,vDep; varying vec2 vUv2; void main(){ ivec2 g=ivec2(uv*float(GN)); vec4 s=texelFetch(T0,g,0); vP=vec3(position.x,s.g,position.z); ivec2 mx=ivec2(GN-1);
       vec4 l=texelFetch(T0,max(g-ivec2(1,0),ivec2(0)),0),r=texelFetch(T0,min(g+ivec2(1,0),mx),0),d=texelFetch(T0,max(g-ivec2(0,1),ivec2(0)),0),u=texelFetch(T0,min(g+ivec2(0,1),mx),0);
       float hl=l.a>.004?l.g:s.g,hr=r.a>.004?r.g:s.g,hd=d.a>.004?d.g:s.g,hu=u.a>.004?u.g:s.g; vN=normalize(vec3(hl-hr,2.*DX,hd-hu)); vDep=s.a; vUv2=uv; vec4 mv=viewMatrix*vec4(vP,1.); vVz=-mv.z; gl_Position=projectionMatrix*mv; }`,
-    fragmentShader: COMMON + SKYF + `uniform sampler2D sceneTex,depthTex,tW; uniform vec2 res,nf; uniform mat4 proj,vMat; uniform float ssr; varying vec3 vP,vN; varying float vVz,vDep; varying vec2 vUv2;
+    fragmentShader: COMMON + SKYF + `
+#include <packing>
+    uniform sampler2D sunDepth;
+    uniform mat4 sunMatrix;
+    float waterSun(vec3 point){
+      vec3 p=(sunMatrix*vec4(point,1.)).xyz;
+      vec2 delta=1./vec2(textureSize(sunDepth,0));
+      float border=min(min(p.x,p.y),min(1.-p.x,1.-p.y));
+      if(border<=0.)return 1.;
+      float light=0.;
+      for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)
+        light+=step(p.z-.0005,unpackRGBAToDepth(texture2D(sunDepth,p.xy+vec2(i,j)*delta)));
+      return mix(1.,light/9.,smoothstep(0.,.065,border));
+    }
+    uniform sampler2D sceneTex,depthTex,tW; uniform vec2 res,nf; uniform mat4 proj,vMat; uniform float ssr; varying vec3 vP,vN; varying float vVz,vDep; varying vec2 vUv2;
       float lin(float d){float z=d*2.-1.;return 2.*nf.x*nf.y/(nf.y+nf.x-z*(nf.y-nf.x));}
       vec4 flow(vec2 p,vec2 v,float sc){float t=time*1.1+h21(floor(p*0.))+vn(p*.6)*.7;float a=fract(t),b=fract(t+.5);vec4 x=texture2D(tW,(p-v*(a-.5)*.9)*sc),y=texture2D(tW,(p-v*(b-.5)*.9)*sc+.37);return mix(x,y,abs(1.-2.*a));}
       void main(){ vec4 s1=bil(T1,vP.xz); vec2 v=s1.xy; float sp=length(v),foam=s1.z,turb=clamp(s1.w*7.,0.,1.);
@@ -188,6 +203,7 @@ export function buildWorld(scene, tx, q) {
         vec3 c=mix(body,refl,F)+sunCol*min(D*.02,6.)*max(0.,dot(N,sunDir))*F*4.;
         float steep=1.-normalize(vN).y; float fm=clamp(foam*1.15+steep*sp*.35,0.,1.); vec4 g1=flow(vP.xz,v,.31),g2=flow(vP.xz+3.,v,.83); float pat=g1.r*.62+g2.r*.45+(g2.g-.5)*.3; float fo=smoothstep(1.02-fm*.78,1.5-fm*.72,pat+.12*fm)*smoothstep(.0,.12,fm); fo=max(fo,smoothstep(.5,1.,fm)*.30*(g1.g+g2.r)); fo*=.55+.45*smoothstep(.25,.6,g2.g+g1.r*.4);
         vec3 fc=mix(vec3(.80,.84,.85),vec3(.50,.40,.30),turb*.75)*(sunCol*(.24+.10*max(0.,dot(N,sunDir)))+amb*.38); c=mix(c,fc*(.78+.35*g1.r),clamp(fo,0.,.88));
+        c*=mix(vec3(.59,.65,.73),vec3(1.),waterSun(vP));
         float edge=smoothstep(0.,.05,max(0.,sd-vVz)); c=mix(texture2D(sceneTex,uv).rgb,fogIt(c,vVz),edge); if(vDep<=0.0005) discard; gl_FragColor=vec4(c,1.); }` });
     const o = new THREE.Mesh(geo, m); o.frustumCulled = false; o.layers.set(1); o.renderOrder = 1; scene.add(o); W.water = o; }
   return W;
