@@ -31,19 +31,27 @@ PY
   head -c 1500 evidence/ui.xml
   exit 1
 }
-touchbutton 'Stop the leak' menu
-touchbutton 'Got it' help
-sleep 20
+# The software-drawn emulator can take seconds per frame and lose a tap. Every tap must change the screen, so check and repeat.
+press(){ # button, photo name, "until" or "gone", text to look for
+  for try in 1 2 3 4 5; do
+    touchbutton "$1" "$2"
+    for wait in 1 2 3 4; do
+      sleep 4
+      adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || continue
+      adb shell cat /sdcard/ui.xml >evidence/after.xml
+      grep -q 'com.kuldeeprajora.mitti' evidence/after.xml || continue
+      if grep -q "$4" evidence/after.xml; then found=until; else found=gone; fi
+      if [ "$found" = "$3" ]; then echo "OK: $1 worked on tap $try"; return; fi
+    done
+    echo "Tap $try on $1 changed nothing yet"
+  done
+  echo "$1 never worked"; exit 1
+}
+press 'Stop the leak' menu until 'Got it'
+press 'Got it' help gone 'Got it'
+sleep 10
 adb exec-out screencap -p >evidence/cab.png
 touchbutton 'Camera' play
 sleep 8
-# The software-drawn emulator can take many seconds per frame and lose a tap, so ask for Pause again if needed.
-touchbutton 'Pause' outside
-for i in 1 2 3 4; do
-  sleep 10
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
-  if adb shell cat /sdcard/ui.xml | grep -q 'Resume'; then break; fi
-  touchbutton 'Pause' outside
-done
-touchbutton 'Resume' paused
-sleep 2
+press 'Pause' outside until 'Resume'
+press 'Resume' paused gone 'Resume'
