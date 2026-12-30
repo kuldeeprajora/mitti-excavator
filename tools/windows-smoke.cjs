@@ -19,11 +19,16 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
     const result=await page.evaluate(async()=>{
       const g=window.__game;
       g.scale=.5;
-      document.querySelector('[data-m=dam]').click();
       const wait=async f=>{
         const end=Date.now()+60000;
         while(!f()){if(Date.now()>end)throw Error('No change to game state');await new Promise(r=>setTimeout(r,250));}
       };
+      const tap=q=>{const b=document.querySelector(q);if(!b)throw Error('No button '+q);b.click();};
+      tap('[data-m=list]');
+      const missions=document.querySelectorAll('#cards [data-m]').length;
+      if(missions<5)throw Error('Missions list has '+missions);
+      tap('#menuBack');
+      tap('[data-m=free]');
       await wait(()=>g.state.mode==='play');
       for(const id of ['bHelpX','bCam','bSwitch','bPause','pauseSettings','applySettings','bResume'])
         document.getElementById(id).click();
@@ -31,7 +36,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
       const last=g.buf;
       await wait(()=>g.buf!==last);
       if(!g.M.tip.every(Number.isFinite)||!g.stats.tris)throw Error('Invalid scene');
-      return {state:g.state,vehicle:g.active,stats:g.stats,tip:g.M.tip};
+      return {missions,state:g.state,vehicle:g.active,stats:g.stats,tip:g.M.tip};
     });
     console.log('PASS packaged game',result);
     require('node:fs').writeFileSync('evidence/game.json',JSON.stringify(result));

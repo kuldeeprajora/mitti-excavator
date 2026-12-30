@@ -15,7 +15,7 @@ for launch in 1 2 3 4 5 6; do
   while [ $((SECONDS-began)) -lt 240 ]; do
     sleep 3
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || continue
-    if adb shell cat /sdcard/ui.xml | grep -q 'Stop the leak'; then menu=1; break; fi
+    if adb shell cat /sdcard/ui.xml | grep -q 'Open world'; then menu=1; break; fi
   done
   if [ -n "$menu" ]; then echo "Launch $launch: menu after $((SECONDS-began)) s"
   else echo "Launch $launch: STUCK"; stuck=$((stuck+1)); adb logcat -d | grep -a 'Still loading' | tail -1 || true; fi
@@ -61,7 +61,7 @@ press(){ # button, photo name, "until" or "gone", text to look for
   done
   echo "$1 never worked"; exit 1
 }
-press 'Stop the leak' menu until 'Got it'
+press 'Open world' menu until 'Got it'
 press 'Got it' help gone 'Got it'
 sleep 10
 adb exec-out screencap -p >evidence/cab.png
