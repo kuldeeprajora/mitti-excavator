@@ -140,3 +140,6 @@ summary{cursor:pointer;padding:8px 0;font-weight:600;color:#ffc78f}details p{mar
 .crane .stick .dr{display:none}.crane.drive .stick .dr{display:block}
 @media(max-width:480px){#toolRow div{grid-template-columns:1fr 1fr}}
 #drawer{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}#drawer input{width:100%;background:#0006;border:1px solid #fff3;color:#fff;padding:9px;border-radius:6px;font:inherit}#drawer button{padding:8px 11px;font-size:15px}
+
+/* small screens: the mission panel stays clear of the left stick */
+@media(max-height:480px){#obj:not(.small) p:not(#tip),#obj:not(.small) #load2{display:none}#obj:not(.small){font-size:15px;padding:8px 12px}#obj:not(.small) h2{font-size:18px}}
