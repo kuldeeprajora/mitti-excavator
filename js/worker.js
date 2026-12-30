@@ -1,6 +1,7 @@
 import { Sim } from './sim.js';
 import { N, ORG } from './terrain.js';
 import { FRESH, CELLS } from './chunk.js';
+import { ROADS } from './land.js';
 let sim, acc = 0, gen, moving = null, left = [], tick = 0, late = [], forms = []; const pool = [];
 const mk = () => ({ T0: new Float32Array(N * N * 4), T1: new Float32Array(N * N * 4), T2: new Uint8Array(N * N * 4) });
 function arrived({ data: g }) {
@@ -14,6 +15,7 @@ onmessage = ({ data: m }) => {
   if (m.type === 'move') { if (moving || !sim) return; moving = m.org; const list = sim.need(...m.org); if (!list.length || !gen) arrived({ data: { epoch: sim.epoch, org: m.org, list: [], out: null } }); else gen.postMessage({ org: m.org, epoch: sim.epoch, list }); return; }
   if (m.type === 'dump') { postMessage({ dump: sim.dump(), id: m.id }); return; }
   if (m.type === 'job') { sim.job = m.job; return; }
+  if (m.type === 'lane') { ROADS.find(r => r.name === 'Village lane').paved = +m.on; return; }
   if (m.type === 'shape') { forms.push(...m.list); form(); return; }
   if (m.type === 'reset') { late = []; forms = []; sim ? sim.reset(m.opts) : sim = new Sim(m.opts); acc = 0; moving = null; left = m.save ? sim.restore(m.save) : []; if (!pool.length) pool.push(mk()); send({ reset: m.id }, true); return; }
   if (m.buf) pool.push(m.buf);

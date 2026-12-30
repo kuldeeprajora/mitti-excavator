@@ -10,7 +10,7 @@ import { BOUND, STEP, PLACES } from './land.js';
 import { FAR, loadFar, keepEdits } from './far.js';
 import { Sky } from './sky.js';
 import { tr, setLang, onLang, lang, LANGS } from './i18n.js';
-import { Places } from './places.js';
+import { Places, GROWTH } from './places.js';
 import { Loose } from './loose.js';
 import { Traffic } from './traffic.js';
 import { Car } from './car.js';
@@ -20,6 +20,7 @@ import { People } from './people.js';
 import { update as cullScene, cull, soilIn } from './cull.js';
 import { Open, PRICE, rs } from './open.js';
 import { Finds } from './finds.js';
+import { drawer } from './extra.js';
 import { Works, TASKS, NAMES } from './works.js';
 import { Crane, Mixer } from './crane.js';
 import { Tools, KIT } from './tools.js';
@@ -164,7 +165,8 @@ let resetDone = null, booted = false;
 const world = () => mission === 'free' ? open?.state || {} : scratch; let scratch = {};
 async function load(id) {
   if (open?.live) await open.flush(); const saved = id === 'free' && open && booted ? await open.edits() : null; if (open) open.live = false; works?.end(); mission = id; scratch = {}; FAR.fresh(); if (id !== 'free') { sky.set(10, MISSIONS[id].rain || 0); open.lose(); open.job = null; open.beam.visible = false; }
-  if (booted) { loose.renew(); falling = []; for (const t of W.trees.list) if (t.fall || t.dead) { t.fall = t.gone = 0; t.dead = false; } W.trees.changed = true; }
+  { const n = id === 'free' ? open.state.grown ??= grown() : grown(), P = places; if (P) { P.grow(n); worker.postMessage({ type: 'lane', on: P.tar(n) }); if (people) people.grid = null; } }
+  if (booted) { loose.renew(places?.level || 0); falling = []; for (const t of W.trees.list) if (t.fall || t.dead) { t.fall = t.gone = 0; t.dead = false; } W.trees.changed = true; }
   T.zone = null; trails.reset(); foliageTimer = 0; finds?.clear(); loose?.reset(); lake = LAKE.level; $('#lake').value = lake; $('#lakeV').textContent = lake.toFixed(1) + ' m'; won = false; holdT = played = 0; deps = []; M.reset(START); T.reset(TRUCK0); M.unlocked = true; human?.sit(0); if (active) use(0, true); fx.clear(); sm.init = false; U.grade.value = 0; ready = false; busy = true; resetId++; Object.assign(look, { yaw: 0, pitch: 0 }); worker.postMessage({ type: 'job', job: null }); worker.postMessage({ type: 'reset', id: resetId, opts: MISSIONS[id].opts, save: saved }); return new Promise(r => resetDone = r);
 }
 function onSim({ data: d }) {
@@ -196,6 +198,9 @@ async function start(id) {
   else { use(m.first ?? usable()[0], true); arrived(); $('#mName').textContent = tr(m.name); $('#brief').textContent = tr(m.brief); $('#prog').hidden = false; }
   document.body.classList.add('play'); $('#win').hidden = $('#pause').hidden = true; $('#stat').hidden = $('#lakeBox').hidden = $('#map').hidden = id !== 'free'; $('#obj').classList.remove('small'); clearTimeout(start.t); start.t = setTimeout(() => $('#obj').classList.add('small'), 14000); hints(); $('#obj').classList.toggle('idle', id === 'free' && !open.job); if (!store.get('seen', false)) { $('#help').hidden = false; store.set('seen', true); } meet();
 }
+const grown = () => GROWTH.filter(g => open.work >= g[0]).length;
+// Lets the village take its next step once nobody stands in the way, and says so.
+function news() { const n = grown(), s = open.state; const g = Math.min(n, (s.grown ??= n) + 1); if (n <= s.grown || !places.done || g === 3 && Math.hypot(current().x + 166, current().z - 218) < 120) return; if ([M, T, D, loader, roller, car, human].some(v => places.kinds.some(k => k.items.some(it => it.stage === g && Math.hypot(it.x - v.x, it.z - v.z) < 12)))) return; s.grown = g; places.grow(g); worker.postMessage({ type: 'lane', on: places.tar(g) }); if (people) people.grid = null; toast(GROWTH[g - 1][1]); }
 // The story introduces itself once, the first time the open world is entered.
 function meet() { if (mission === 'free' && mode === 'play' && !open.state.met && !open.state.story && !open.job && $('#help').hidden) { open.state.met = 1; open.begin(); } }
 function arrived(all) { if (all && human.foot) { human.standBy(active); look.wy = human.yaw + Math.PI; } sm.init = false; treeAt = [1e6, 0]; foliageTimer = 0; shifting = 0; follow(current()); }
@@ -325,6 +330,12 @@ function openSettings(){
   fields({...Q,...preferences});
   $('#shadows').focus();
 }
+drawer($('#settingsTitle'), (op, arg) => {
+  const s = open?.state; if (!s) return; if (op === 'coins') s.coins += arg; else if (op === 'fuel') { for (const v of ALL) if ('fuel' in v) v.fuel = 1; } else if (op === 'hour') sky.hour = arg; else if (op === 'rain') { sky.target = sky.target ? 0 : .8; sky.next = 240; }
+  else if (op === 'own') { for (const i of [2, 3, 4, ...Object.values(PRO).map(q => q.id)]) if (!s.owned.includes(i)) s.owned.push(i); s.tools = Object.keys(KIT); if (mission === 'free' && mode === 'play') { [D, loader, roller].forEach(v => { v.unlocked = true; v.root.visible = true; }); refit(); } }
+  else if (op === 'finish') { if (works.id) works.force = 1; else if (open.job) open.force = 1; } else if (op === 'warp') { const j = open.job; if (mission === 'free' && j) open.travel({ job: j, name: j.name, x: j.x, z: j.z }); }
+  store.set('open', s); if (mission === 'free' && mode === 'play') open.save(); sound.chime();
+});
 function closeSettings(){
   $('#settings').hidden=true;
   $(mode==='play'?'#pauseSettings':'#settingsOpen').focus();
@@ -423,7 +434,7 @@ function drawScreens() {
 }
 
 /* ---------------------------------------------------------------- loop */
-let falling = [], wetT = 0, pourT = 0;
+let falling = [], wetT = 0, pourT = 0, newsT = 8;
 function tickGame(dt) {
   const on = mode === 'play' && !paused; if (!ready || !M.T0) return; const inp = on ? input.read() : { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; if (input.override) Object.assign(inp, input.override);
   if (!paused) { time += dt; U.time.value = time; const Z = { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; const at = human.foot ? -1 : active; M.update(dt, at ? Z : inp, fx); T.update(dt, at===1 ? inp : crew?.driving ? crew.inp : Z, fx); D.update(dt,at===2 ? inp : Z);
@@ -439,6 +450,7 @@ function tickGame(dt) {
     if (foliageTimer <= 0) { refreshFerns?.(M, cam.position); foliageTimer = .25; }
     follow(current()); const aim = human.foot ? AIM[8] : AIM[active]; aim.yaw = current().yaw + (active || human.foot ? 0 : M.swing); sky.update(dt, mode === 'play' && mission === 'free', current(), aim); if (Math.hypot(cam.position.x - treeAt[0], cam.position.z - treeAt[1]) > 7 || W.trees.changed) { W.trees.changed = false; treeAt = [cam.position.x, cam.position.z]; W.trees.refresh(...treeAt); }
     fx.update(dt, (x, z, c) => M.h(x, z, c), buf.T0, buf.T1, cam, M.tip, Q); loose.update(dt, (x, z, c) => M.h(x, z, c)); placeProps(dt); pump(dt); }
+    if (on && mission === 'free' && (newsT -= dt) < 0) { newsT = 6; news(); }
     if (on) { played += dt; $('#load2').textContent = active===7 ? tr('Concrete {0} m³',mixer.left.toFixed(1)) : active===6 ? tr(crane.over?'Too heavy that far out':'Reach {0} m · hook {1} m up',crane.radius.toFixed(0),Math.max(0,crane.tip[1]-M.h(crane.tip[0],crane.tip[2])).toFixed(1)) : active===5 ? tr('Pickup') : active===3 ? tr('Loader {0} / 2 m³',loader.load.toFixed(2)) : active===4 ? tr('Roller {0} km/h',Math.abs(roller.speed*3.6).toFixed(1)) : active===2 ? tr('Blade {0} cm · {1} km/h',(D.lift*100).toFixed(0),Math.abs(D.speed*3.6).toFixed(1)) : active ? tr('Truck {0} / {1} m³',T.load.toFixed(1),T.cap) + (T.zone && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - T.zone.x, T.tip[2] - T.zone.z); return d < T.zone.r ? tr('. Tip here') : tr('. Rear is {0} m from the marked area',d.toFixed(0)); })() : '') : tr('Bucket {0} m³, truck {1} m³',M.load.toFixed(1),T.load.toFixed(1)); const M_ = current(); if (works.id) { const g = works.state(metrics); $('#pbar i').style.width = g.v * 100 + '%'; $('#pval').textContent = g.text; holdT = played > 3 && g.done ? holdT + dt : 0; if (holdT > works.task.hold && !won) { won = true; sound.chime(); const s = open.state, d = s.tasks ||= {}, pay = works.task.pay; d[mission] = Math.min(d[mission] || 1e9, Math.round(played)); s.coins += pay; store.set('open', s);
       $('#winT').textContent = tr(works.task.name); $('#winS').textContent = tr('You earned {0}', rs(pay)) + ' · ' + tr('Finished in {0}. Best {1}.', fmt(played), fmt(d[mission])); $('#win').hidden = false; } }
     if (M_.stuck && (stuckT += dt) > .8) { toast(M_.depth > .9 ? 'Too deep to drive further' : 'The way is blocked. Turn, or level the ground first'); stuckT = -4; } else if (!M_.stuck) stuckT = Math.min(0, stuckT + dt); }

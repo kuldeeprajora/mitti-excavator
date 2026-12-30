@@ -73,6 +73,8 @@ export class Open {
   lands() { return this.state.land.includes('tank') ? [...LAND, TANK] : LAND; }
   mine(x, z) { return this.lands().some(l => this.state.land.includes(l.id) && Math.abs(x - l.x) < l.w / 2 && Math.abs(z - l.z) < l.l / 2); }
   buyLand(l) { const s = this.state; if (s.land.includes(l.id)) return; if (s.coins < l.price) { this.g.toast(tr('You need {0}. Finish contracts to earn it', rs(l.price))); return; } s.coins -= l.price; s.land.push(l.id); this.g.sound.chime(); this.g.toast(tr('{0} is yours', tr(l.name))); this.post(); this.save(); this.fill(); this.pick(this.items().findIndex(q => q.land === l)); }
+  // Everything finished so far. The village grows with it.
+  get work() { const s = this.state; return Object.keys(s.done).length + s.hauls + s.story + Object.keys(s.tasks || {}).length; }
   earn(n, say) { this.state.coins += n; this.g.sound.chime(); this.g.toast(say(rs(n))); this.save(); }
   // a painted board stands on every piece of ground the player owns
   post() {
@@ -127,7 +129,7 @@ export class Open {
     if (j) {
       const v = j.kind === 'find' ? this.search(j, dt) : j.kind === 'haul' ? g.T.delivered : metrics.job?.id === j.id ? metrics.job.v : this.v; this.v = v; const f = cl(v / j.need, 0, 1), d = Math.hypot(V.x - j.x, V.z - j.z); $('#pbar i').style.width = f * 100 + '%'; $('#pval').textContent = d > 45 ? tr('{0} m away', Math.round(d)) : j.kind === 'find' ? tr(this.box ? 'Lift it out' : 'Signal {0} %', Math.round(v * 100)) : j.unit === '%' ? `${Math.round(v * 100)} / ${Math.round(j.need * 100)} %` : `${v.toFixed(1)} / ${j.need} m³`;
       const r = j.kind === 'haul' ? 4.2 : Math.hypot(j.x1 - j.x0, j.z1 - j.z0) / 2 + .5; this.beam.visible = d > r + 10; this.beam.position.set(j.x, g.M.h(j.x, j.z) + (d > 60 ? 16 : 2.5), j.z); this.beam.scale.set(d > 60 ? 1.6 : r, d > 60 ? 34 : 6, d > 60 ? 1.6 : r);
-      this.hold = f >= 1 ? (this.hold || 0) + dt : 0; if (this.hold > 1) { s.coins += j.pay; if (j.again) s.hauls++; else if (j.story) s.story = j.story; else s.done[j.id] = 1; if (j.story === STORY.length) { s.land.push('tank'); this.post(); g.sky.target = .7; g.sky.next = 120; } g.sound.chime(); g.toast(tr('{0} finished. {1} earned', tr(j.name), rs(j.pay))); this.drop(); this.save(true); if (j.story) this.tell(j, 1); }
+      if (this.force) { this.force = 0; this.hold = 9; } else this.hold = f >= 1 ? (this.hold || 0) + dt : 0; if (this.hold > 1) { s.coins += j.pay; if (j.again) s.hauls++; else if (j.story) s.story = j.story; else s.done[j.id] = 1; if (j.story === STORY.length) { s.land.push('tank'); this.post(); g.sky.target = .7; g.sky.next = 120; } g.sound.chime(); g.toast(tr('{0} finished. {1} earned', tr(j.name), rs(j.pay))); this.drop(); this.save(true); if (j.story) this.tell(j, 1); }
     }
     if ((this.auto = (this.auto ?? 25) - dt) < 0) { this.auto = 25; this.save(true); }
   }

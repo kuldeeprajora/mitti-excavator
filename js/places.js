@@ -5,8 +5,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ROADS, FIELDS, QUARRY, BRIDGE, LAKE2, lines, WL } from './land.js';
-import { FAR } from './far.js';
+import { FAR, tarRoad } from './far.js';
 import { U } from './world.js';
+// Rampur grows with the player's work: so many finished jobs and missions, and what the village makes of them.
+export const GROWTH = [[2, 'Two new houses have gone up in Rampur'], [5, 'Street lamps now light the village lane'], [9, 'The village lane has a tar surface now'], [14, 'A second shop has opened in Rampur']];
+const LANE = ROADS.find(r => r.name === 'Village lane');
 const rand = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 let loader; export const glb = async (renderer, name) => { loader ||= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(new KTX2Loader().setTranscoderPath('vendor/addons/libs/basis/').detectSupport(renderer)); return loader.loadAsync(`assets/world/${name}.glb`); };
 
@@ -52,15 +55,21 @@ export class Places {
   constructor(scene, renderer, reach, detail, trees) { this.trees = trees; this.detail = detail; this.scene = scene; this.r = renderer; this.reach = reach; this.kinds = []; this.boxes = new Map(); this.crops = []; this.lamps = []; this.anim = []; this.ready = this.build().catch(e => console.warn('places', e)); }
   // Solid footprint: centre, heading, half length and width, height.
   solid(x, z, r, a, b, h, y) { const o = { x, z, c: Math.cos(r), s: Math.sin(r), a, b, top: (y ?? FAR.h(x, z)) + h }, R = Math.hypot(a, b) + 3; for (let i = Math.floor((x - R) / 16); i <= Math.floor((x + R) / 16); i++) for (let j = Math.floor((z - R) / 16); j <= Math.floor((z + R) / 16); j++) { const k = i * 4096 + j; (this.boxes.get(k) || this.boxes.set(k, []).get(k)).push(o); } return o; }
+  // Shows the village as it stands after the given amount of work.
+  grow(level) {
+    this.level = level; for (const k of this.kinds) for (const it of k.items) if (it.stage) { it.dead = it.stage > level; it.set = false; if (it.box) it.box.off = it.dead; if (!it.dead && it.wall && !it.told) { it.told = 1; building(...it.wall); } }
+    for (const l of this.later || []) { const i = this.lamps.indexOf(l); if (level >= 2 && i < 0) this.lamps.push(l); if (level < 2 && i >= 0) this.lamps.splice(i, 1); } this.fresh = true;
+  }
+  tar(level) { tarRoad(LANE, level >= 3); return level >= 3; }
   near(x, z) { return this.boxes.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16)) || []; }
-  gap(x, z, y = -99) { let m = 9; for (const o of this.near(x, z)) { if (y > o.top) continue; const dx = x - o.x, dz = z - o.z, u = Math.abs(dx * o.c - dz * o.s) - o.a, v = Math.abs(dx * o.s + dz * o.c) - o.b; m = Math.min(m, u > 0 && v > 0 ? Math.hypot(u, v) : Math.max(u, v)); } return m; }
-  obst(x, y, z) { let m = -9; for (const o of this.near(x, z)) { const dx = x - o.x, dz = z - o.z; if (Math.abs(dx * o.c - dz * o.s) < o.a && Math.abs(dx * o.s + dz * o.c) < o.b) m = Math.max(m, o.top - y); } return m; }
+  gap(x, z, y = -99) { let m = 9; for (const o of this.near(x, z)) { if (o.off || y > o.top) continue; const dx = x - o.x, dz = z - o.z, u = Math.abs(dx * o.c - dz * o.s) - o.a, v = Math.abs(dx * o.s + dz * o.c) - o.b; m = Math.min(m, u > 0 && v > 0 ? Math.hypot(u, v) : Math.max(u, v)); } return m; }
+  obst(x, y, z) { let m = -9; for (const o of this.near(x, z)) { if (o.off) continue; const dx = x - o.x, dz = z - o.z; if (Math.abs(dx * o.c - dz * o.s) < o.a && Math.abs(dx * o.s + dz * o.c) < o.b) m = Math.max(m, o.top - y); } return m; }
   async build() {
     const rn = rand(77), G = (n, l) => glb(this.r, n + '-' + l), H = (x, z) => this.h(x, z);
     // near: how close the full-detail and the middle model take over
     const parts = (name, l, opt) => G(name, l).then(g => bake(g, opt)), add = async (name, far, items, opt = {}) => {
       if (!items.length) return; const [a, b] = opt.near || [28, 70], base = opt.base ?? 2, lv = opt.only ? [[base, far]] : this.detail > 1 ? [[0, a], [1, b], [base, far]] : this.detail ? [[0, a * .55], [1, b * .8], [base, far]] : [[1, b * .55], [base, far]]; const k = new Kind(this.scene, name, parts, lv.filter(([l, r], i) => i === lv.length - 1 || l < base && r > 0), items, opt); await k.fetch(k.lods[k.lods.length - 1]); this.kinds.push(k); this.fresh = true; this.loose?.register(k);
-      if (opt.box) for (const it of items) this.solid(it.x + (opt.box[3] || 0) * Math.cos(it.r || 0), it.z - (opt.box[3] || 0) * Math.sin(it.r || 0), it.r || 0, opt.box[0] * (it.s || 1), opt.box[1] * (it.s || 1), opt.box[2] * (it.s || 1), it.y0); if (opt.box && /house|shop|school|warehouse|barn|workshop/.test(name)) for (const it of items) building(it.x + (opt.box[3] || 0) * Math.cos(it.r || 0), it.z - (opt.box[3] || 0) * Math.sin(it.r || 0), it.r || 0, opt.box[0] * (it.s || 1), opt.box[1] * (it.s || 1), it.y0 ?? FAR.h(it.x, it.z), opt.box[2] * (it.s || 1)); return k; };
+      if (opt.box) for (const it of items) it.box = this.solid(it.x + (opt.box[3] || 0) * Math.cos(it.r || 0), it.z - (opt.box[3] || 0) * Math.sin(it.r || 0), it.r || 0, opt.box[0] * (it.s || 1), opt.box[1] * (it.s || 1), opt.box[2] * (it.s || 1), it.y0); if (opt.box && /house|shop|school|warehouse|barn|workshop/.test(name)) for (const it of items) { const w = [it.x + (opt.box[3] || 0) * Math.cos(it.r || 0), it.z - (opt.box[3] || 0) * Math.sin(it.r || 0), it.r || 0, opt.box[0] * (it.s || 1), opt.box[1] * (it.s || 1), it.y0 ?? FAR.h(it.x, it.z), opt.box[2] * (it.s || 1)]; if (it.stage) it.wall = w; else building(...w); } if (items.some(q => q.stage)) this.grow(this.level || 0); return k; };
     const at = (x, z, r = 0, o = {}) => ({ x, z, r, ...o });
     // poles and lamps follow the roads
     const poles = [], lights = [], signs = [], fences = [];
@@ -77,7 +86,11 @@ export class Places {
     for (let i = 0; i < 26; i++) { const f = FIELDS[i % FIELDS.length]; bales.push(at(f.x + (rn() - .5) * (f.w + 16), f.z + (f.l / 2 + 5 + rn() * 3) * (rn() < .5 ? -1 : 1), rn() * 6.28, { soft: 1 })); }
     const rocks = [], big = [], shrubs = [], banana = []; for (let i = 0; i < 170; i++) { const a = rn() * 6.28, d = i % 8 ? 47 + rn() * 19 : 20 + rn() * 26, x = QUARRY.x + Math.cos(a) * d, z = QUARRY.z + Math.sin(a) * d, n = lines(x, z); if (Math.abs(x - QUARRY.x) < 9 && z > QUARRY.z) continue; if (n.road - n.half < 4) continue; (i % 9 ? rocks : big).push(at(x, z, rn() * 6.28, { s: .5 + rn() * 1.5, up: -.12, soft: 1 })); }
     for (let i = 0; i < 700; i++) { const x = (rn() - .5) * 900, z = (rn() - .5) * 900, n = lines(x, z); if (Math.max(Math.abs(x), Math.abs(z)) < 62 || n.road - n.half < 4 || taken.some(t => Math.hypot(t[0] - x, t[1] - z) < t[2]) || FAR.bare(x, z) > .5) continue; if (n.river < 40 && n.river > 17) (rn() < .5 ? rocks : shrubs).push(at(x, z, rn() * 6.28, { s: .5 + rn(), up: -.1 })); else if (i % 3 === 0) shrubs.push(at(x, z, rn() * 6.28, { s: .4 + rn() * .6, up: -.1 })); else if (i % 11 === 0) rocks.push(at(x, z, rn() * 6.28, { s: .6 + rn() * 1.8, up: -.15 })); }
-    for (let i = 0; i < 40; i++) { const h = [...mud, ...house][i % 24]; if (!h) break; const a = rn() * 6.28, x = h.x + Math.cos(a) * 9.6, z = h.z + Math.sin(a) * 9.6, n = lines(x, z); if (n.road - n.half > 2.5) banana.push(at(x, z, a, { s: .7 + rn() * .5 })); }
+    const homes = [...mud, ...house]; // before the plots for the houses that come later
+    { const rg = rand(4242), keep = [[-250, 60, 16], [-290, 80, 14], [-130, 236, 9], [-198, 192, 6], [-150, 206, 6]]; const plot = (stage, list, R, o = {}) => { for (let i = 0; i < 1500; i++) { const a = rg() * 6.283, d = 14 + Math.sqrt(rg()) * 78, x = -156 + Math.cos(a) * d, z = 212 + Math.sin(a) * d; if (!free(x, z, R) || lines(x, z).road > 34 || lines(x, z).river < 40 || keep.some(t => Math.hypot(t[0] - x, t[1] - z) < t[2] + R)) continue; taken.push([x, z, R]); for (const q of [...shrubs, ...rocks]) if (Math.hypot(q.x - x, q.z - z) < R) q.dead = true; const e = at(x, z, Math.round(rg() * 4) * Math.PI / 2 + (rg() - .5) * .16, { stage, ...o }); list.push(e); return e; } };
+      plot(1, house, 9.5); plot(1, mud, 9.5, { up: -.08 }); plot(3, house, 9.5); plot(3, mud, 9.5, { up: -.08 }); plot(4, shop, 9); plot(4, house, 9.5);
+      this.later = []; let run = 12; for (let i = 1; i < LANE.line.length; i++) { const a = LANE.line[i - 1], b = LANE.line[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / d, dz = (b[1] - a[1]) / d; run += d; if (run < 22) continue; const x = b[0] + dz * 4, z = b[1] - dx * 4, n = lines(x, z); if (n.road - n.half < 1.1 || taken.some(t => Math.hypot(t[0] - x, t[1] - z) < 6)) continue; run = 0; const yaw = Math.atan2(-dz, dx), id = lights.length; lights.push(at(x, z, yaw, { up: -.05, stage: 2 })); this.later.push(Object.assign([x + Math.sin(yaw) * 1.6, z + Math.cos(yaw) * 1.6], { id })); } }
+    for (let i = 0; i < 40; i++) { const h = homes[i % 24]; if (!h) break; const a = rn() * 6.28, x = h.x + Math.cos(a) * 9.6, z = h.z + Math.sin(a) * 9.6, n = lines(x, z); if (n.road - n.half > 2.5) banana.push(at(x, z, a, { s: .7 + rn() * .5 })); }
     for (let i = 0; i < 5; i++) cont.push(at(266 + i * 6.4, 22, 0)); crates.push(at(410, 46, .4), at(416, 40, 1.4));
     const wheat = [], corn = []; for (const f of FIELDS) { const wh = f.crop === 'wheat', sx = wh ? 3.1 : 4.7, sz = wh ? 3.1 : 1.75; for (let x = -f.w / 2 + sx / 2; x < f.w / 2; x += sx) for (let z = -f.l / 2 + sz / 2; z < f.l / 2; z += sz) (wh ? wheat : corn).push(at(f.x + x + rn() * .3, f.z + z, wh ? Math.floor(rn() * 4) * Math.PI / 2 : rn() < .5 ? 0 : Math.PI, { sy: .85 + rn() * .3, up: -.04, soft: 1 })); }
     this.crops = [...wheat, ...corn];

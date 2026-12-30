@@ -2,7 +2,7 @@
 // The simulated window is cut out of it; ground the player changed is written back when the window moves on.
 import * as THREE from 'three';
 import { HALF, DX, ORG } from './terrain.js';
-import { WL, standing, RIVERLINE, LAKE2 } from './land.js';
+import { WL, standing, RIVERLINE, LAKE2, lines } from './land.js';
 import { U } from './world.js';
 export const FS = 1120;
 let H, bare, nor;
@@ -22,6 +22,12 @@ function shade(i0, j0, i1, j1) { const S = FS; for (let j = Math.max(0, j0); j <
 export function keepEdits(list) {
   for (const [I, J, bs, ds] of list) { const x0 = I * 3.2 + FS / 2, z0 = J * 3.2 + FS / 2; for (let j = Math.ceil(z0 - .5); j + .5 < z0 + 3.2; j++) for (let i = Math.ceil(x0 - .5); i + .5 < x0 + 3.2; i++) { if (i < 0 || j < 0 || i >= FS || j >= FS) continue; const c = Math.min(15, ((j + .5 - z0) / DX) | 0) * 16 + Math.min(15, ((i + .5 - x0) / DX) | 0), k = j * FS + i; H[k] = bs[c] + bs[c + 256]; bare[k] = ds[c] * 255; } shade(Math.floor(x0) - 1, Math.floor(z0) - 1, Math.floor(x0) + 6, Math.floor(z0) + 6); }
   if (list.length) FAR.touch(); if (list.length) U.F0.value.needsUpdate = U.F2.value.needsUpdate = true;
+}
+// Tars a dirt road, or takes the tar off again, in the picture of the distant land.
+export function tarRoad(r, on) {
+  if (!!r.paved === on) return; r.paved = +on; if (!FAR.f1) return; const f1 = FAR.f1, S = FS, cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  for (const [X, Z] of r.line) for (let j = -9; j <= 9; j++) for (let i = -9; i <= 9; i++) { const a = Math.floor(X + S / 2) + i, b = Math.floor(Z + S / 2) + j; if (a < 0 || b < 0 || a >= S || b >= S) continue; const k = b * S + a, L = lines(a - S / 2 + .5, b - S / 2 + .5), f = 3.2 / L.halfTar; f1[k * 4] = cl(L.tar * f / 6, 0, 1) * 255; f1[k * 4 + 1] = Math.trunc(cl(L.tar * f * L.sgn / 2, -1, 1) * 127) + 128; f1[k * 4 + 2] = (L.tar < 6 ? Math.trunc(Math.cos(L.along * Math.PI / 4) * 127) : 0) + 128; }
+  U.F1.value.needsUpdate = true;
 }
 // Standing water outside the simulated window.
 export const farWater = (x, z, h) => h < WL && standing(x, z) > -50 ? WL - h : 0;

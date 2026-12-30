@@ -30,7 +30,7 @@ export const TASKS = {
 export class Works {
   // g: scene, renderer, tx, detail, all, loose(), fx, sound, toast, tr, h, post, M, crane, mixer, tools, active(), driving()
   constructor(g) { this.g = g; this.id = null; this.clean(); this.objs = []; }
-  clean() { Object.assign(this, { rubble: null, rocks: [], van: null, rope: null, parts: [], ghosts: [], slab: null, poured: 0, stage: 0, set: 0, total: 1, soil: null, trash: [] }); }
+  clean() { Object.assign(this, { rubble: null, rocks: [], van: null, rope: null, parts: [], ghosts: [], slab: null, poured: 0, stage: 0, set: 0, total: 1, soil: null, trash: [], force: 0 }); }
   get task() { return TASKS[this.id]; }
   // attachments, crane and house parts come in one file, fetched after the game has started
   load() { return this.ready ||= new GLTFLoader().loadAsync('assets/tools.glb').then(o => { dressMaterials(o.scene, this.g.tx); this.P = {}; for (const c of [...o.scene.children]) { this.P[c.name] = c; c.position.set(0, 0, 0); } this.g.tools.dress(this.P); this.g.crane.dress(this.P); }); }
@@ -136,7 +136,7 @@ export class Works {
   movers() { const L = [], C = this.g.crane; if (C.unlocked && C.ball) L.push([this.bob ||= {}, .45, .45, .56, 1, 10, -.56]) && Object.assign(this.bob, { x: C.p.x, y: C.p.y - 1.28, z: C.p.z, yaw: 0 }); if (this.van) L.push([this.van, 2.95, 1, 2.3, 1, 10, 0]); return L; }
   cars() { if (this.id !== 'slide' || this.clear() > .97) return []; const [x, z] = this.at, L = []; for (const s of [-1, 1]) for (const l of [-1.65, 1.65]) L.push({ x: roadX(z + s * 11) + l, z: z + s * 11, len: 2 }); return L; }
   // progress and the finished check
-  state(m) { const t = this.task; return { v: t.prog(this, m), text: t.unit(this, m), done: t.done ? t.done(this, m) : t.prog(this, m) >= .999 }; }
+  state(m) { const t = this.task; if (this.force) return { v: 1, text: '✓', done: true }; return { v: t.prog(this, m), text: t.unit(this, m), done: t.done ? t.done(this, m) : t.prog(this, m) >= .999 }; }
   update(dt, metrics) {
     if (!this.id) return; const g = this.g, C = g.crane, M = g.M; if (metrics.job?.id === this.id) this.soil = metrics.job.v;
     if (this.pending && this.soil !== null) { this.pending = 0; for (const r of this.rocks) { r.o.o.position.y = g.h(r.o.x, r.o.z) + .3; g.loose().wake(r); } }
