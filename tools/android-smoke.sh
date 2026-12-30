@@ -63,6 +63,8 @@ press(){ # button, photo name, "until" or "gone", text to look for
 }
 press 'Open world' menu until 'Got it'
 press 'Got it' help gone 'Got it'
+# The first story chapter opens by itself for a new player.
+press 'Later' story gone 'Start chapter'
 sleep 10
 adb exec-out screencap -p >evidence/cab.png
 touchbutton 'Camera' play
