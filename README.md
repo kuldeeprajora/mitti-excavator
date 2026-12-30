@@ -1,17 +1,16 @@
 # MITTI: Excavator Simulator
 
-A browser game with an excavator, a dump truck, a pickup, a bulldozer, a wheel loader and a road roller, a 1.1 km open world, soil you can really dig, and water that really flows. It runs on a computer or a phone, with nothing to install.
+A browser game with an excavator, a dump truck, a pickup, a bulldozer, a wheel loader, a road roller, a crane and a cement mixer, a 1.1 km open world, soil you can really dig, and water that really flows. It runs on a computer or a phone, with nothing to install.
 
-## Missions
+## Two modes
 
-- **Stop the leak**: fill the broken dam until the water stops.
-- **Load and haul**: fill the dump truck, drive it to the marked area and tip out 8 m³.
-- **Dig the canal**: open the last bank so the lake fills the dry pond.
-- **Level the pad**: grade the ground to the right height.
-- **Quarry cut**: fill one good bucket in the northwest pit.
-- **Stockyard lift**: move 6 m³ to the staked area with the wheel loader. Opens after two missions.
-- **North road**: compact the staked lane with the road roller. Opens after three missions.
-- **Open world**: see below.
+- **Open world**: free digging, paid jobs and the story, see below.
+- **Missions**: short jobs apart from the story. The machines are lent, and the Pana you earn goes to your open world.
+  - **Demolish an old house** with the hydraulic breaker or the crane's steel ball.
+  - **Clear the landslide** off the Hill road with the bulldozer, the grab or the breaker.
+  - **Stop the flood** by filling the broken dam.
+  - **Pull out the van** that sank into the mud, with a rope.
+  - **Build a house**: pour the slab with the mixer, then lift walls, beams and roof into place with the crane.
 
 ## Open world
 
@@ -21,6 +20,9 @@ A browser game with an excavator, a dump truck, a pickup, a bulldozer, a wheel l
 - The currency is the **Pana** (◆), named after an ancient Indian silver coin. It exists only in the game.
 - Pana also buys land: farms and businesses pay you every midnight, and on empty land rare finds are twice as likely.
 - **Pro machines** have their own models and really work better. The MX 300 Pro excavator moves 30 % faster and stops sooner, the BT 14 Pro truck carries 12 m³ and grips better, and the D7 Pro bulldozer pushes faster. Level hold (G) keeps the bucket or blade at one height.
+- People live in Rampur. They walk, talk and hand out jobs, and a labourer you pay in Pana shovels soil or drives the truck.
+- The village grows with your finished work: new houses, street lamps, a tar lane and a second shop.
+- The excavator changes its attachment in Fleet: bucket, narrow bucket, breaker or grab.
 - Contracts on the map pay Pana: a house foundation, stone for the school, a plot to level, a farm pond, a road repair and a water line trench, then repeating soil orders.
 - Pana buys the bulldozer, wheel loader and road roller. Machines burn fuel; fill up at the fuel station.
 - Day turns to night, it can rain, and heavy machines push trees over.
@@ -34,9 +36,9 @@ A browser game with an excavator, a dump truck, a pickup, a bulldozer, a wheel l
 | Arm and swing | W S, A D | Left stick |
 | Boom and bucket | ↑ ↓, ← → | Right stick |
 | Drive the excavator | Shift + W A S D | Drive button, then left stick |
-| Bulldozer after one win | B | Dozer button |
-| Wheel loader after two wins | 4 | Fleet button |
-| Road roller after three wins | 5 | Fleet button |
+| Other machines and attachments | B | Fleet button |
+| Crane: length and swing, boom and rope | W S A D, arrows | Left stick, right stick |
+| Hook, rope or level hold | G | Button at the top |
 | Switch to the truck | T | Truck button |
 | Drive the truck | W A S D | Left stick |
 | Tip the truck bed | ↑ ↓ | Right stick |
@@ -84,7 +86,7 @@ Blender -b --factory-startup -P tools/build_pro.py -- "$PWD/assets"
 - The excavator samples loose soil and water beneath each track separately. The belts can slip and the machine can pull toward softer ground.
 - Both vehicles stamp the ground as they move. The fine tread pattern is a rendering effect over the existing soil compaction simulation. It fades where the soil elevation changes and resets with the mission.
 - The bucket picks up soil on contact. Immersion rinses the coating and leaves a wet sheen that dries over time.
-- The low preset uses a 1024² tread map and fewer plants. Medium and high use a 2048² map.
+- The low preset uses a 1024² tread map and fewer plants. The others use a 2048² map.
 
 To check the effects, open Open world, press C, orbit to the side, and hold Shift + W for two seconds. Look behind both tracks. Switch to the truck with T and drive forward to compare the tyre patterns. Press R to clear the site. To check the bucket, dig into the bank and then dip the cutting edge in the reservoir.
 
@@ -97,21 +99,13 @@ The exterior fleet uses the CC0 1.0 v1 models from tevy.dev, with custom control
 
 The Three.js r180 KTX2 and Meshopt loaders and their local dependencies are in vendor. License notices are included there.
 
-## Operating the expanded site
+## Tests
 
-Finish any one goal to unlock the bulldozer in the same browser or app profile. Press B or tap Dozer, drive with WASD, and move the blade with the up and down arrows. On touch screens use the left stick for travel and the right stick for the blade. Use C for cab, outside and blade views. The blade pushes a swath of material through the same soil grid as the excavator. Collision checks approximate the machine bodies and tools with contact points.
-
-The 108.8 m square site includes a perimeter haul road, a northwest quarry and a southeast stockyard. The open world has its own map. Settings is on the mission list and in Pause. Presets reload the scene from the mission list. Shadow detail, exposure, ambient occlusion, reflections and resolution can change in a paused mission.
-
-Run `node tools/test_blade.mjs` to check the road grade and volume balance of a blade pass and underwater scoop.
+The blade holds loose soil in front of it and slides over tar without cutting it. Run `node tools/test_blade.mjs` to check the road grade and volume balance of a blade pass and underwater scoop.
 
 ## Offline builds
 
 Run **Build offline apps** from GitHub Actions on main. Download the Android and Windows artifacts from the workflow run. The Android APK needs Android 8 or newer and an up-to-date WebView with WebGL 2. From v1.3 every build is signed with the same key, read from the repository secrets `ANDROID_KEYSTORE_B64` (a base64 PKCS12 file) and `ANDROID_KEYSTORE_PASSWORD`, so a new APK installs over the old one and keeps progress. Moving from v1.2 or older needs one uninstall. The portable Windows x64 executable is unsigned. The browser and offline editions store progress independently. Barlow Condensed is bundled under the SIL Open Font License in vendor/fonts.
-
-## v1.2 equipment and jobs
-
-Complete two different jobs to unlock Stockyard lift and the [wheel loader](https://tevy.dev/models/wheel-loader) (4). Drive into the pile with the arms lowered, curl with Left, raise with Up and tip forward with Right. After three different wins, use the [road roller](https://tevy.dev/models/road-roller) (5) on North road. Drive between the stakes to compact the lane. Both vehicles use tevy.dev v1 CC0 models. On touch devices, select Fleet and use the left stick for motion and the right stick for the loader.
 
 ## On foot
 
@@ -119,11 +113,13 @@ Press E, or tap the walking person, to climb out of a machine and walk. W A S D 
 
 `js/human.js` blends motion-captured clips by speed, then places feet and hands by two-bone inverse kinematics on the real ground, steps, rails and controls.
 
-The person and the clips come from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT License, Copyright (c) 2020 Microsoft. The licence is in `assets/worker-LICENSE.txt`. `tools/build_human.py` builds `assets/worker.glb` from the original files.
+`js/people.js` moves the villagers, `js/crew.js` the labourer, `js/works.js` runs the missions, `js/rubble.js` breaks buildings and `js/tools.js` and `js/crane.js` hold the attachments, crane and mixer. `js/shade.js` adds a second, wide sun shadow.
+
+The people and the clips come from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT License, Copyright (c) 2020 Microsoft. The licence is in `assets/worker-LICENSE.txt`. `tools/build_human.py` builds `assets/worker.glb` from the original files.
 
 ## Sharpness and speed on phones
 
-A phone has about three real pixels per CSS pixel, so the drawing size comes from the real screen. Each preset has a budget (Low 0.8, Medium 1.2, High 1.8 million pixels), and `js/render.js` enlarges the picture to the full screen with AMD FidelityFX Super Resolution 1.0. `adapt()` in `js/main.js` lowers the size only when frames are late, and does not retry a size that did not hold for two minutes. On phones the shadow map is redrawn every second frame, 120 Hz screens run at an even 60, and fast graphics chips start on Medium. The ground shader reads a soil layer only where it shows, copies outside the shadow map are not drawn into it, and passes clear their target first, which saves memory traffic on tile-based GPUs.
+A phone has about three real pixels per CSS pixel, so the drawing size comes from the real screen. Each preset has a budget (from 0.8 million pixels on Low to 3.7 million on Ultra), and `js/render.js` enlarges the picture to the full screen with AMD FidelityFX Super Resolution 1.0. `adapt()` in `js/main.js` lowers the size only when frames are late, and does not retry a size that did not hold for two minutes. On phones the shadow map is redrawn every second frame, 120 Hz screens run at an even 60, and the graphics chip decides the first preset: fast phones start on High, strong desktop cards on Ultra. The ground shader reads a soil layer only where it shows, copies outside the shadow map are not drawn into it, and passes clear their target first, which saves memory traffic on tile-based GPUs.
 
 ## What is left out of each frame
 
