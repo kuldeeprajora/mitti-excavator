@@ -142,3 +142,5 @@ summary{cursor:pointer;padding:8px 0;font-weight:600;color:#ffc78f}details p{mar
 
 /* small screens: the mission panel stays clear of the left stick */
 @media(max-height:480px){#obj:not(.small) p:not(#tip),#obj:not(.small) #load2{display:none}#obj:not(.small){font-size:15px;padding:8px 12px}#obj:not(.small) h2{font-size:18px}}
+/* a phone on its side: the action sits beside the jump button, under the thumb and clear of the map */
+@media(max-height:480px){.touch.foot #act{right:calc(max(24px,env(safe-area-inset-right)) + 94px);bottom:calc(max(24px,env(safe-area-inset-bottom)) + 12px)}}
