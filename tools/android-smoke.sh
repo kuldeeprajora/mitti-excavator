@@ -21,9 +21,16 @@ for launch in 1 2 3 4 5 6; do
   else echo "Launch $launch: STUCK"; stuck=$((stuck+1)); adb logcat -d | grep -a 'Still loading' | tail -1 || true; fi
 done
 [ "$stuck" = 0 ] || { echo "$stuck of 6 launches never reached the menu"; exit 1; }
+settled(){ # "until" or "gone", text: true when the screen is already as wanted
+  adb shell cat /sdcard/ui.xml >evidence/after.xml
+  grep -q 'com.kuldeeprajora.mitti' evidence/after.xml || return 1
+  if grep -q "$2" evidence/after.xml; then [ "$1" = until ]; else [ "$1" = gone ]; fi
+}
 touchbutton(){
   for i in {1..18}; do
     sleep 3
+    # An earlier tap may land late: then the button is gone and nothing is left to press.
+    if [ -n "${3:-}" ] && adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && settled "$3" "$4"; then return 7; fi
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
     adb pull /sdcard/ui.xml evidence/ui.xml >/dev/null
     point=$(python3 - "$1" <<'PY'
@@ -48,7 +55,8 @@ PY
 # The software-drawn emulator can take seconds per frame and lose a tap. Every tap must change the screen, so check and repeat.
 press(){ # button, photo name, "until" or "gone", text to look for
   for try in 1 2 3 4 5; do
-    touchbutton "$1" "$2"
+    if [ "$try" = 1 ]; then touchbutton "$1" "$2"
+    else touchbutton "$1" "$2" "$3" "$4" || { [ $? = 7 ] && echo "OK: $1 worked, a little late"; return; }; fi
     for wait in 1 2 3 4; do
       sleep 4
       adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || continue
