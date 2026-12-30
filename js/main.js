@@ -357,7 +357,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { set
 // the real screen: each preset has a budget of pixels, and the picture is then enlarged to the full screen (see FSR in render.js).
 function finest() { return Math.min(devicePixelRatio, Math.max(Q.max, Math.sqrt(Q.pixels / (innerWidth * innerHeight)))); }
 function wanted() { return devicePixelRatio > 1.5 ? devicePixelRatio * Math.min(1, preferences.sharp) : preferences.sharp; }
-function resize() { const w = innerWidth, h = innerHeight; scale = fixed ? wanted() : Math.min(scale, finest()); const full = Math.max(scale, Math.min(devicePixelRatio, Math.sqrt(3.2e6 / (w * h)))), W = Math.round(w * full), H = Math.round(h * full); if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false); pipe.size(w * scale, h * scale, W, H); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+function resize() { const w = innerWidth, h = innerHeight; scale = fixed ? wanted() : Math.min(scale, finest()); const full = tempo.plain && !fixed ? scale : Math.max(scale, Math.min(devicePixelRatio, Math.sqrt(3.2e6 / (w * h)))), W = Math.round(w * full), H = Math.round(h * full); if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false); pipe.size(w * scale, h * scale, W, H); cam.aspect = w / h; cam.updateProjectionMatrix(); }
 
 /* ------------------------------------------------------------- cameras */
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qh = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -442,10 +442,12 @@ let stuckT = 0, last = 0, ft = 16;
 // taken into account, and a step up that did not hold is not tried again for two minutes, so the picture does not keep changing.
 const tempo = { a: [], skip: 40, good: 0, top: 9, tried: 0, screen: 16.7, dark: 0 };
 function adapt(raw, now) {
-  const m = tempo; if (document.hidden || raw > 200) { m.skip = 20; return; } if (m.skip > 0) { m.skip--; return; } m.a.push(raw); if (m.a.length < 60) return;
-  const s = m.a.sort((a, b) => a - b), slow = s[44]; m.a = []; const lo = Math.max(.5, finest() * .55), hi = finest();
+  const m = tempo; if (document.hidden) { m.skip = 20; m.a = []; return; } if (m.skip > 0) { m.skip -= raw > 60 ? 7 : 1; return; } m.a.push(raw); m.sum = (m.a.length > 1 ? m.sum : 0) + raw;
+  if (m.a.length < 60 && !(m.a.length > 7 && m.sum > 2000)) return; // a very slow device is not left waiting for 60 frames
+  const s = m.a.sort((a, b) => a - b), slow = s[Math.floor(s.length * .74)], hi = finest(), lo = Math.max(.5, hi * (slow > 34 || scale < hi * .54 ? .27 : .55)); m.a = [];
+  if (slow > 50 && !m.plain) { m.plain = true; scale = Math.max(lo, scale * .6); m.closed = now; m.good = 0; m.skip = 20; return resize(); } // far too slow: also leave out the enlarging pass
   if (slow > 21 && scale > lo) { if (now - m.tried < 9000) m.top = scale * .99; m.closed = now; scale = Math.max(lo, scale * Math.max(.78, Math.min(.93, Math.sqrt(17 / slow)))); m.good = 0; m.skip = 20; resize(); }
-  else if (slow < 18.2 && s[56] < 25) { if (now - (m.closed || 0) > 120000) m.top = 9; const next = Math.min(hi, scale * 1.1); if (++m.good > 3 && next > scale * 1.01 && next < m.top) { m.good = 0; m.tried = now; m.skip = 20; scale = next; resize(); } } else m.good = 0;
+  else if (slow < 18.2 && s[Math.floor(s.length * .94)] < 25) { if (now - (m.closed || 0) > 120000) m.top = 9; const next = Math.min(hi, scale * 1.1); if (++m.good > 3 && next > scale * 1.01 && next < m.top) { m.plain = false; m.good = 0; m.tried = now; m.skip = 20; scale = next; resize(); } } else m.good = 0;
 }
 // Phones with a 120 Hz screen draw every second refresh: an even 60, half the heat, and so no slowing down after ten minutes.
 let beat = 0; const beats = [];
