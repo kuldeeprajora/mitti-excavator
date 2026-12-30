@@ -337,11 +337,13 @@ function openSettings(){
   fields({...Q,...preferences});
   $('#shadows').focus();
 }
+// Returns whether anything happened, so that the button can say so: the game stands still behind the settings.
 drawer($('#settingsTitle'), (op, arg) => {
-  const s = open?.state; if (!s) return; if (op === 'coins') s.coins += arg; else if (op === 'fuel') { for (const v of ALL) if ('fuel' in v) v.fuel = 1; } else if (op === 'hour') sky.hour = arg; else if (op === 'rain') { sky.target = sky.target ? 0 : .8; sky.next = 240; }
-  else if (op === 'own') { for (const i of [2, 3, 4, ...Object.values(PRO).map(q => q.id)]) if (!s.owned.includes(i)) s.owned.push(i); s.tools = Object.keys(KIT); if (mission === 'free' && mode === 'play') { [D, loader, roller].forEach(v => { v.unlocked = true; v.root.visible = true; }); refit(); } }
-  else if (op === 'finish') { if (works.id) works.force = 1; else if (open.job) open.force = 1; } else if (op === 'warp') { const j = open.job; if (mission === 'free' && j) open.travel({ job: j, name: j.name, x: j.x, z: j.z }); }
-  store.set('open', s); if (mission === 'free' && mode === 'play') open.save(); sound.chime();
+  const s = open?.state, wild = mission === 'free' && mode === 'play'; if (!s) return false; let ok = true;
+  if (op === 'coins') s.coins += arg; else if (op === 'fuel') { for (const v of ALL) if ('fuel' in v) v.fuel = 1; } else if (op === 'hour') s.hour = sky.hour = arg; else if (op === 'rain') { sky.target = sky.target ? 0 : .8; sky.next = 240; }
+  else if (op === 'own') { for (const i of [2, 3, 4, ...Object.values(PRO).map(q => q.id)]) if (!s.owned.includes(i)) s.owned.push(i); s.tools = Object.keys(KIT); if (wild) { [D, loader, roller].forEach(v => { v.unlocked = true; v.root.visible = true; }); refit(); } }
+  else if (op === 'finish') { if (mode === 'play' && works.id) works.force = 1; else if (wild && open.job) open.force = 1; else ok = false; } else if (op === 'warp') { const j = open.job; if (wild && j) open.travel({ job: j, name: j.name, x: j.x, z: j.z }); else ok = false; }
+  store.set('open', s); if (wild) open.save(); if (ok) sound.chime(); return ok;
 });
 function closeSettings(){
   $('#settings').hidden=true;
@@ -387,7 +389,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { set
 // the real screen: each preset has a budget of pixels, and the picture is then enlarged to the full screen (see FSR in render.js).
 function finest() { return Math.min(devicePixelRatio, Math.max(Q.max, Math.sqrt(Q.pixels / (innerWidth * innerHeight)))); }
 function wanted() { return devicePixelRatio > 1.5 ? devicePixelRatio * Math.min(1, preferences.sharp) : preferences.sharp; }
-function resize() { const w = innerWidth, h = innerHeight; scale = fixed ? wanted() : Math.min(scale, finest()); const full = tempo.plain && !fixed ? scale : Math.max(scale, Math.min(devicePixelRatio, Math.sqrt(3.2e6 / (w * h)))), W = Math.round(w * full), H = Math.round(h * full); if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false); pipe.size(w * scale, h * scale, W, H); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+let fresh = false;
+function resize() { const w = innerWidth, h = innerHeight; scale = fixed ? wanted() : Math.min(scale, finest()); fresh = true; // the canvas keeps one size while playing: a phone shows an empty frame each time that size changes
+  const full = Math.max(scale, Math.min(devicePixelRatio, Math.sqrt(3.2e6 / (w * h)))), W = Math.round(w * full), H = Math.round(h * full); if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false); pipe.size(w * scale, h * scale, W, H, tempo.plain && !fixed); cam.aspect = w / h; cam.updateProjectionMatrix(); }
 
 /* ------------------------------------------------------------- cameras */
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qh = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -480,13 +484,13 @@ function adapt(raw, now) {
 let beat = 0; const beats = [];
 function early(t) { if (!phone) return false; const d = t - beat; beat = t; if (d > 2 && d < 60) { beats.push(d); if (beats.length > 40) beats.shift(); } if (beats.length > 20 && !(tempo.look = ((tempo.look || 0) + 1) % 20)) tempo.screen = [...beats].sort((a, b) => a - b)[10]; return tempo.screen < 10 && t - last < 12.5; }
 function frame(t) {
-  requestAnimationFrame(frame); if (early(t)) return; const raw = Math.min(250, t - last || 16); last = t; const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
+  requestAnimationFrame(frame); if (early(t) && !fresh) return; fresh = false; const raw = Math.min(250, t - last || 16); last = t; if (!fixed) adapt(raw, t); /* before drawing, so a new size never leaves an empty picture */ const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
   U.eye.value.copy(cam.position); const FV = current(); if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, FV.y - 1, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
   wide?.update(cam, U.sunDir.value, M.T0 ? M.h(cam.position.x, cam.position.z, 1) : 0, Q.half ? 10 : 5);
   const land = (x, z) => M.T0 ? M.h(x, z) : 0; cullScene(dt, cam, U.sunDir.value, f, land, pipe.h, () => !ready || !car ? [] : [...ALL.map(v => v.root), ...(traffic?.cars || []).map(c => c.o), ...props.map(p => p.o)]);
   W.grass.follow(cam.position.x, cam.position.z, 5); W.clods.follow(U.focus.value.x, U.focus.value.z, 2.5, (x, z, r) => soilIn(buf.T0, x, z, r));
   renderer.info.reset(); const quick = Math.abs(FV.speed || 0) > 3; tempo.dark = !quick && Q.half && !tempo.dark; pipe.render(scene, cam, sun, tempo.dark); stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
-  ft += (raw - ft) * .05; stats.fps = 1000 / ft; if (!fixed) adapt(raw, t);
+  ft += (raw - ft) * .05; stats.fps = 1000 / ft;
 }
 $('#bSound').setAttribute('aria-pressed', !sound.muted);
 boot().catch(e => { console.error(e); fail('The game could not load. Check your connection and reload the page.'); });

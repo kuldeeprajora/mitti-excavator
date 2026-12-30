@@ -58,7 +58,7 @@ export class Pipeline {
     r.setRenderTarget(null); out.dispose(); paint.dispose(); look.dispose(); return this.samples = use;
   }
   // w, h: size the world is drawn at. W, H: size of the canvas. The picture is enlarged when the canvas is clearly bigger.
-  size(w, h, W = w, H = h) { w = Math.max(2, w >> 1 << 1); h = Math.max(2, h >> 1 << 1); this.grow = W > w * 1.04; this.fin.uniforms.crisp.value = this.grow ? 0 : 1; if (this.grow) this.L.setSize(w, h); this.big.uniforms.inp.value.set(w, h); this.big.uniforms.outp.value.set(W, H); this.w = w; this.h = h; this.A.setSize(w, h); this.B.setSize(w, h); this.O.setSize(w >> 1, h >> 1); this.bl.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1)))); U.res.value.set(w, h); }
+  size(w, h, W = w, H = h, plain = false) { w = Math.max(2, w >> 1 << 1); h = Math.max(2, h >> 1 << 1); this.grow = !plain && W > w * 1.04; this.fin.uniforms.crisp.value = this.grow ? 0 : 1; if (this.grow) this.L.setSize(w, h); this.big.uniforms.inp.value.set(w, h); this.big.uniforms.outp.value.set(W, H); this.w = w; this.h = h; this.A.setSize(w, h); this.B.setSize(w, h); this.O.setSize(w >> 1, h >> 1); this.bl.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1)))); U.res.value.set(w, h); }
   // Clearing first tells a phone's tile-based GPU not to load the old picture back from memory. load keeps it, for blending.
   pass(m, t, load = false) { this.r.autoClear = !load; this.fsq.material = m; this.r.setRenderTarget(t); this.r.render(this.sc, this.cam); }
   render(scene, cam, sun, still = false) {

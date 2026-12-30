@@ -7,8 +7,15 @@ export async function unseal(words) {
     return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: B(BOX[1]) }, key, B(BOX[2]))));
   } catch { return null; }
 }
-// Seven taps on the heading bring up a field without a label.
+// Seven taps on the heading bring up a field without a label. A form, because a phone's keyboard has no Enter key of its own:
+// without one it shows "next field" and nothing is ever sent.
 export function drawer(head, run) {
-  let n = 0, t = 0, box = null; head.addEventListener('click', () => { const now = performance.now(); n = now - t < 900 ? n + 1 : 1; t = now; if (n < 7 || box) return; n = 0; box = document.createElement('div'); box.id = 'drawer'; const i = document.createElement('input'); i.type = 'password'; i.autocomplete = 'off'; i.setAttribute('aria-label', '…'); box.append(i); head.after(box); i.focus();
-    i.addEventListener('keydown', async e => { e.stopPropagation(); if (e.key === 'Escape') { box.remove(); box = null; return; } if (e.key !== 'Enter' || i.disabled) return; i.disabled = true; const list = await unseal(i.value); if (!list) { box.remove(); box = null; return; } i.remove(); for (const [label, op, arg] of list) { const b = document.createElement('button'); b.type = 'button'; b.className = 'ghost'; b.textContent = label; b.onclick = () => run(op, arg); box.append(b); } }); i.addEventListener('keyup', e => e.stopPropagation()); });
+  let n = 0, t = 0, box = null; const shut = () => { box?.remove(); box = null; };
+  head.addEventListener('click', () => {
+    const now = performance.now(); n = now - t < 900 ? n + 1 : 1; t = now; if (n < 7) return; n = 0; if (box) { if (box.querySelector('input')) shut(); return; }
+    box = document.createElement('form'); box.id = 'drawer'; box.noValidate = true; const i = document.createElement('input'), go = document.createElement('button'); i.type = 'password'; i.autocomplete = 'off'; i.enterKeyHint = 'done'; i.setAttribute('aria-label', '…'); go.textContent = 'OK'; box.append(i, go); head.after(box); i.focus();
+    i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') shut(); }); i.addEventListener('keyup', e => e.stopPropagation());
+    box.addEventListener('submit', async e => { e.preventDefault(); if (i.disabled || !i.isConnected || !i.value.trim()) return; i.disabled = go.disabled = true; const list = await unseal(i.value); if (!box) return; if (!list) { i.disabled = go.disabled = false; i.value = ''; i.placeholder = '×'; i.focus(); return; }
+      i.blur(); i.remove(); go.remove(); for (const [label, op, arg] of list) { const b = document.createElement('button'); b.type = 'button'; b.className = 'ghost'; b.textContent = label; b.onclick = () => { b.textContent = label + (run(op, arg) ? ' ✓' : ' ×'); clearTimeout(b.wait); b.wait = setTimeout(() => b.textContent = label, 1100); }; box.append(b); } });
+  });
 }
