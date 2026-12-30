@@ -287,9 +287,9 @@ function choice(){
   if(!human.foot)return {say:'Get out',run:()=>human.leave()};
   if(human.busy)return null;
   if(human.item){if(human.byTruck()&&T.unlocked!==false)return {say:'Put it in the truck',run:()=>human.put('truck')};return human.speed>2?{say:'Throw',run:()=>human.put('throw')}:{say:'Put down',run:()=>human.put()};}
-  const p=mission==='free'&&people.near(human);if(p)return people.with===p?null:{say:'Talk to {0}',name:p.d.short,run:()=>people.talk(p)};
-  const e=human.within();if(e)return {say:'Pick up',run:()=>human.pick(e)};
-  const i=human.nearest();return i>=0?{say:'Get in: {0}',name:BOARD[i].name,run:()=>human.enter(i)}:null;
+  const p=mission==='free'&&people.near(human);if(p)return people.with===p?null:{say:'Talk to {0}',name:p.d.short,run:()=>{look.wy=human.yaw=Math.atan2(human.z-p.z,p.x-human.x);look.wy+=Math.PI;people.talk(p);}};
+  const i=human.nearest(),e=human.within();if(e&&(i<0||human.aside>1.5))return {say:'Pick up',run:()=>human.pick(e)}; // a cone beside a machine must not keep anyone out of it
+  return i>=0?{say:'Get in: {0}',name:BOARD[i].name,run:()=>human.enter(i)}:null;
 }
 function act(){if(people?.with&&!paused){people.first();return;}if(mode==='play'&&!paused)choice()?.run();}
 function cycleCam(){

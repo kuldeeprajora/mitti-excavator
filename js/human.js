@@ -129,7 +129,7 @@ export class Human {
 
   /* ---- getting in and out */
   // The machine whose side is closest, if it is close enough to walk up to.
-  nearest() { let best = 2.6, n = -1; this.g.fleet().forEach((v, i) => { if (v.unlocked === false ) return; const dx = this.x - v.x, dz = this.z - v.z, c = cos(v.yaw), s = sin(v.yaw), [a, b] = SIZE[i], d = hypot(max(0, abs(dx * c - dz * s) - a), max(0, abs(dx * s + dz * c) - b)); if (d < best) { best = d; n = i; } }); return n; }
+  nearest() { let best = 2.6, n = -1; this.g.fleet().forEach((v, i) => { if (v.unlocked === false ) return; const dx = this.x - v.x, dz = this.z - v.z, c = cos(v.yaw), s = sin(v.yaw), [a, b] = SIZE[i], d = hypot(max(0, abs(dx * c - dz * s) - a), max(0, abs(dx * s + dz * c) - b)); if (d < best) { best = d; n = i; } }); this.aside = best; return n; }
   enter(i) {
     const B = BOARD[i], v = this.g.fleet()[i]; if (this.act || abs(v.speed || 0) > .3) return; if (this.item) this.put();
     const door = this.world(i, B.at[0], 0, B.at[1]), y = this.ground(door.x, door.z); if (!this.free(door.x, door.z, v.y, i)) { this.g.toast('The door is blocked'); return; }
