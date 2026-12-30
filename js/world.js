@@ -1,4 +1,5 @@
 // Everything that is drawn outdoors: ground, water, grass, clods, trees, sky.
+import { lite, quick } from './lite.js';
 import * as THREE from 'three';
 import { wrapped } from './cull.js';
 import { LANE, STOCK, N, DX, HALF, noise } from './terrain.js';
@@ -30,7 +31,7 @@ struct G{vec3 col;vec3 off;float rough;float ao;};
 void lay(vec2 uv,vec2 dx,vec2 dy,float l,out vec3 c,out vec3 n){c=textureGrad(tD,vec3(uv,l),dx,dy).rgb;n=textureGrad(tN,vec3(uv,l),dx,dy).rgb;n.xy=n.xy*2.-1.;}
 void lay2(vec2 uv,vec2 dx,vec2 dy,float l,float k,out vec3 c,out vec3 n){vec3 c2,n2;c=vec3(0.);n=vec3(0.,0.,1.);if(k<.995)lay(uv,dx,dy,l,c,n);if(k>.005){lay(vec2(uv.y,-uv.x)*.37+.31,vec2(dx.y,-dx.x)*.37,vec2(dy.y,-dy.x)*.37,l,c2,n2);c=mix(c,c2,k);n=mix(n,vec3(-n2.y,n2.x,n2.z),k);}}
 G ground(vec3 p,vec3 N,float loose,float dist,float wet,float comp){
-  G g; float big=vn(p.xz*.13),med=vn(p.xz*.7+9.),k=smoothstep(.35,.65,vn(p.xz*.31+3.)); vec3 c0=vec3(0.),n0=vec3(0.,0.,1.),c1=c0,n1=n0,c2=c0,n2=n0,px=dFdx(p),py=dFdy(p);
+  G g; float big=vn(p.xz*.13),med=vn(p.xz*.7+9.),k=smoothstep(.40,.60,vn(p.xz*.31+3.)); vec3 c0=vec3(0.),n0=vec3(0.,0.,1.),c1=c0,n1=n0,c2=c0,n2=n0,px=dFdx(p),py=dFdy(p);
   float steep=smoothstep(.80,.62,N.y+med*.08-.04), turf=clamp((1.-dist)*(1.-steep),0.,1.)+(med-.5)*.3, gr=0.;
   if(turf>0.){ lay2(p.xz/5.5,px.xz/5.5,py.xz/5.5,0.,k,c0,n0); gr=smoothstep(.25,.75,turf+(n0.z-.5)*.5); }
   bool soil=gr<.995;
@@ -77,7 +78,7 @@ export function patch(mat, key, vsHead, vsNormal, vsPos, fsHead, fsColor, fsRoug
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + COMMON + vsHead).replace('#include <beginnormal_vertex>', vsNormal || '#include <beginnormal_vertex>').replace('#include <begin_vertex>', vsPos || '#include <begin_vertex>');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + COMMON + fsHead);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + quick(COMMON) + fsHead);
     if (fsColor) s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', fsColor);
     if (fsRough) s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', fsRough);
     if (fsNormal) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', fsNormal);
@@ -91,7 +92,7 @@ export async function loadTextures(load) {
   const L = 5, S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S; const cx = cv.getContext('2d', { willReadFrequently: true });
   const arr = async (suf, srgb) => { const im = await Promise.all([...Array(L).keys()].map(i => img(`assets/t${i}_${suf}.jpg`))), d = new Uint8Array(S * S * 4 * L);
     im.forEach((m, i) => { cx.drawImage(m, 0, 0, S, S); d.set(cx.getImageData(0, 0, S, S).data, i * S * S * 4); });
-    const t = new THREE.DataArrayTexture(d, S, S, L); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+    const t = new THREE.DataArrayTexture(d, S, S, L); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = lite.on ? 2 : 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
   [U.tD.value, U.tN.value] = await Promise.all([arr('d', true), arr('n', false)]);
   const tex = async (u, srgb) => { const t = new THREE.Texture(await img(u)); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t; };
   const [sky, s1, s2, s3, tc, tn, cd, cn] = await Promise.all([tex('assets/sky.jpg', true), tex('assets/world/sky-golden-hour.jpg', true), tex('assets/world/sky-moonlit-night.jpg', true), tex('assets/world/sky-overcast.jpg', true), tex('assets/trees_col.webp', true), tex('assets/trees_nor.webp'), tex('assets/t5_d.jpg', true), tex('assets/t5_n.jpg')]);
@@ -204,7 +205,7 @@ export function buildWorld(scene, tx, q) {
   { const mk = far => new THREE.ShaderMaterial({ uniforms: U, side: THREE.DoubleSide, transparent: true, depthWrite: true, vertexShader: COMMON + (far ? `attribute vec2 vel; varying vec3 vP,vN; varying float vVz,vDep; varying vec2 vUv2; void main(){vP=position;vN=vec3(0.,1.,0.);vUv2=vel;vDep=1.;vec4 mv=viewMatrix*vec4(vP,1.);vVz=-mv.z;gl_Position=projectionMatrix*mv;}` : `varying vec3 vP; varying vec3 vN; varying float vVz,vDep; varying vec2 vUv2; void main(){ ivec2 g=ivec2(uv*float(GN)); vec4 s=texelFetch(T0,g,0); vP=vec3(position.x+org.x,s.g,position.z+org.y); ivec2 mx=ivec2(GN-1);
       vec4 l=texelFetch(T0,max(g-ivec2(1,0),ivec2(0)),0),r=texelFetch(T0,min(g+ivec2(1,0),mx),0),d=texelFetch(T0,max(g-ivec2(0,1),ivec2(0)),0),u=texelFetch(T0,min(g+ivec2(0,1),mx),0);
       float hl=l.a>.004?l.g:s.g,hr=r.a>.004?r.g:s.g,hd=d.a>.004?d.g:s.g,hu=u.a>.004?u.g:s.g; vN=normalize(vec3(hl-hr,2.*DX,hd-hu)); vDep=s.a; vUv2=uv; vec4 mv=viewMatrix*vec4(vP,1.); vVz=-mv.z; gl_Position=projectionMatrix*mv; }`),
-    fragmentShader: COMMON + SKYF + (far ? '#define FAR' : '') + `
+    fragmentShader: quick(COMMON) + SKYF + (far ? '#define FAR' : '') + `
 #include <packing>
     uniform sampler2D sunDepth;
     uniform mat4 sunMatrix;

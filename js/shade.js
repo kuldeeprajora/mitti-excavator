@@ -8,7 +8,7 @@ const ONE = `
   directionalLight = directionalLights[ 0 ];
   getDirectionalLightInfo( directionalLight, directLight );
   #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-  if ( receiveShadow ) {
+  if ( receiveShadow && dot( geometryNormal, directLight.direction ) > 0. ) {
     float sunny = 1.;
   #if NUM_DIR_LIGHT_SHADOWS > 1
     vec2 q0 = abs( vDirectionalShadowCoord[ 0 ].xy / vDirectionalShadowCoord[ 0 ].w - .5 ), q1 = abs( vDirectionalShadowCoord[ 1 ].xy / vDirectionalShadowCoord[ 1 ].w - .5 );

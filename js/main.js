@@ -22,6 +22,7 @@ import { Open, PRICE, rs } from './open.js';
 import { Finds } from './finds.js';
 import { Wide } from './shade.js';
 import { drawer } from './extra.js';
+import { goLite } from './lite.js';
 import { Works, TASKS, NAMES } from './works.js';
 import { Crane, Mixer } from './crane.js';
 import { Tools, KIT } from './tools.js';
@@ -55,6 +56,7 @@ Q.ao=preferences.ao??Q.ao;
 Q.ssr=preferences.ssr??Q.ssr;
 Q.half = phone; // phones redraw the sun's shadow every second frame
 U.ssr.value = Q.ssr;
+if (phone && level !== 'ultra') goLite(U);
 const trails = new Trails(Q.ao ? 2048 : 1024);
 U.trails = { value: trails.map };
 let refreshFerns, foliageTimer = 0;
@@ -63,7 +65,7 @@ let refreshFerns, foliageTimer = 0;
 const MISSIONS = { free: { name: 'Open world', opts: {}, tab: 'DEPTH', target: 0 } }; for (const [k, t] of Object.entries(TASKS)) MISSIONS[k] = { opts: { gapOpen: false }, tab: 'GROUND', target: 0, ...t };
 
 let renderer; try { renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: false, powerPreference: 'high-performance' }); } catch (e) { fail('This browser could not start WebGL 2. Try the latest Chrome, Edge or Safari.'); throw e; }
-renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
+renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false; renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('check'); /* asking for the result makes the game wait for every shader */
 if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) fail('This device cannot render the HDR lighting this game needs.');
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .08, 1400); scene.add(cam); scene.fog = new THREE.FogExp2(0xffffff, .0026); scene.fog.color.copy(U.fogCol.value);
 const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.value); sun.castShadow = true; sun.shadow.mapSize.setScalar(Q.shadow); Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 130 }); sun.shadow.bias = -.00024; sun.shadow.normalBias = .024; sun.shadow.radius = 2.2; scene.add(sun, sun.target);
@@ -391,7 +393,7 @@ function finest() { return Math.min(devicePixelRatio, Math.max(Q.max, Math.sqrt(
 function wanted() { return devicePixelRatio > 1.5 ? devicePixelRatio * Math.min(1, preferences.sharp) : preferences.sharp; }
 let fresh = false;
 function resize() { const w = innerWidth, h = innerHeight; scale = fixed ? wanted() : Math.min(scale, finest()); fresh = true; // the canvas keeps one size while playing: a phone shows an empty frame each time that size changes
-  const full = Math.max(scale, Math.min(devicePixelRatio, Math.sqrt(3.2e6 / (w * h)))), W = Math.round(w * full), H = Math.round(h * full); if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false); pipe.size(w * scale, h * scale, W, H, tempo.plain && !fixed); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  const full = Math.max(scale, Math.min(devicePixelRatio, Math.sqrt((phone ? 1.9e6 : 3.2e6) / (w * h)))), W = Math.round(w * full), H = Math.round(h * full); if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false); pipe.size(w * scale, h * scale, W, H, tempo.plain && !fixed); cam.aspect = w / h; cam.updateProjectionMatrix(); }
 
 /* ------------------------------------------------------------- cameras */
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qh = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -476,6 +478,11 @@ function adapt(raw, now) {
   const m = tempo; if (document.hidden) { m.skip = 20; m.a = []; return; } if (m.skip > 0) { m.skip -= raw > 60 ? 7 : 1; return; } m.a.push(raw); m.sum = (m.a.length > 1 ? m.sum : 0) + raw;
   if (m.a.length < 60 && !(m.a.length > 7 && m.sum > 2000)) return; // a very slow device is not left waiting for 60 frames
   const s = m.a.sort((a, b) => a - b), slow = s[Math.floor(s.length * .74)], hi = finest(), lo = Math.max(.5, hi * (slow > 34 || scale < hi * .54 ? .27 : .55)); m.a = [];
+  // A smaller picture only helps when the graphics chip is the slow part. If the last step down won almost nothing, the
+  // processor is: take the step back, keep the picture sharp and do not try again for a while.
+  if (m.from) { const q = m.from; m.from = null; if (slow > q.slow * .93) { scale = Math.min(hi, q.scale); m.plain = q.plain; m.hold = now + 25000; m.skip = 20; m.good = 0; return resize(); } }
+  if (slow > 21 && now < (m.hold || 0)) return;
+  if (slow > 21 && scale > lo) m.from = { slow, scale, plain: m.plain };
   if (slow > 50 && !m.plain) { m.plain = true; scale = Math.max(lo, scale * .6); m.closed = now; m.good = 0; m.skip = 20; return resize(); } // far too slow: also leave out the enlarging pass
   if (slow > 21 && scale > lo) { if (now - m.tried < 9000) m.top = scale * .99; m.closed = now; scale = Math.max(lo, scale * Math.max(.78, Math.min(.93, Math.sqrt(17 / slow)))); m.good = 0; m.skip = 20; resize(); }
   else if (slow < 18.2 && s[Math.floor(s.length * .94)] < 25) { if (now - (m.closed || 0) > 120000) m.top = 9; const next = Math.min(hi, scale * 1.1); if (++m.good > 3 && next > scale * 1.01 && next < m.top) { m.plain = false; m.good = 0; m.tried = now; m.skip = 20; scale = next; resize(); } } else m.good = 0;
@@ -483,8 +490,13 @@ function adapt(raw, now) {
 // Phones with a 120 Hz screen draw every second refresh: an even 60, half the heat, and so no slowing down after ten minutes.
 let beat = 0; const beats = [];
 function early(t) { if (!phone) return false; const d = t - beat; beat = t; if (d > 2 && d < 60) { beats.push(d); if (beats.length > 40) beats.shift(); } if (beats.length > 20 && !(tempo.look = ((tempo.look || 0) + 1) % 20)) tempo.screen = [...beats].sort((a, b) => a - b)[10]; return tempo.screen < 10 && t - last < 12.5; }
+// Things that would make three.js set up every material again in every frame: lights that only one of the two passes
+// sees, and see-through surfaces drawn twice, back and front.
+let tidyT = 0;
+function tidy() { scene.traverse(o => { if (o.isLight) o.layers.enable(1); else if (o.isMesh) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true; }); }
 function frame(t) {
   requestAnimationFrame(frame); if (early(t) && !fresh) return; fresh = false; const raw = Math.min(250, t - last || 16); last = t; if (!fixed) adapt(raw, t); /* before drawing, so a new size never leaves an empty picture */ const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
+  if ((tidyT -= dt) < 0) { tidyT = 3; tidy(); }
   U.eye.value.copy(cam.position); const FV = current(); if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, FV.y - 1, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
   wide?.update(cam, U.sunDir.value, M.T0 ? M.h(cam.position.x, cam.position.z, 1) : 0, Q.half ? 10 : 5);
   const land = (x, z) => M.T0 ? M.h(x, z) : 0; cullScene(dt, cam, U.sunDir.value, f, land, pipe.h, () => !ready || !car ? [] : [...ALL.map(v => v.root), ...(traffic?.cars || []).map(c => c.o), ...props.map(p => p.o)]);
