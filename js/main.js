@@ -15,6 +15,8 @@ import { Loose } from './loose.js';
 import { Traffic } from './traffic.js';
 import { Car } from './car.js';
 import { Human, BOARD } from './human.js';
+import { Crew } from './crew.js';
+import { People } from './people.js';
 import { update as cullScene, cull, soilIn } from './cull.js';
 import { Open, PRICE, rs } from './open.js';
 import { Finds } from './finds.js';
@@ -68,7 +70,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.val
 const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store.get('mute', false);
 function fail(t) { $('#load p').textContent = tr(t); $('#load').classList.add('err'); }
 
-let human, footCam = 0, boarding = false, pro, car, places, traffic, open, sky, shifting = 0, loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
+let people = null, crew = null, human, footCam = 0, boarding = false, pro, car, places, traffic, open, sky, shifting = 0, loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
 let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = 1, lake = LAKE.level, simDt = 0, deps = [], props = [], looseProps = null, loose = null, finds = null, moved = 0;
 const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32, fd: 8.5, idle: 0, wy: 0, wp: .16, wd: 3.6 }, sm = { yaw: -.1, pitch: -.2, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), init: false };
 
@@ -133,16 +135,18 @@ async function boot() {
   loose = new Loose({ scene, M, T, sound, detail: Q.detail, reach: Q.reach, state: () => open?.state || {}, fleet: () => fleetAll, traffic: () => traffic?.cars || [], places: () => places, player: current, eye: () => cam.position, free: () => mission === 'free', lamps: () => places?.lamps || [] }); for (const [n, p] of looseProps || []) loose.addProp(n, p);
   finds = new Finds({ scene, M, sound, toast, tr, loose: () => loose, open: () => open, player: current, eye: () => cam.position });
   open = new Open({ finds, loose, scene, store, worker, M, T, sky, sound, toast, trees: W.trees, get places() { return places; }, mission: () => mission, fleet: () => fleetAll, cars: () => traffic?.cars || [], current, put, arrived, seat: () => active, walker: () => human.foot && !human.busy ? [human.x, human.z, human.yaw].map(v => +v.toFixed(2)) : 0, home() { fleetAll.forEach((v, i) => put(v, ...HOME[i])); arrived(true); }, freeze(v) { paused = v; } });
-  human = new Human({ scene, M, loose, sound, toast, tr, trees: W.trees, fleet: () => fleetAll, places: () => places, traffic: () => traffic?.cars || [], free: () => mission === 'free',
+  human = new Human({ scene, M, loose, sound, toast, tr, trees: W.trees, fleet: () => fleetAll, places: () => places, traffic: () => traffic?.cars || [], people: () => people ? [...people.all, ...(people.guests || [])] : [], free: () => mission === 'free',
     boarding(i) { boarding = true; use(i, true); boarding = false; }, seated(i) { sm.init = camMode !== 0; look.yaw = look.pitch = 0; showKeep(); hints(); toast(['Excavator','Dump truck','Bulldozer','Wheel loader','Road roller','Pickup'][i]); }, left() { if (input.drive) setDrive(false, true); look.wy = human.yaw + 2.4; look.wp = .2; hints(); },
     print(f) { const p = human.b?.leg[f][2].getWorldPosition(v1); if (p && human.depth < .05) trails.boot(p.x + Math.cos(human.yaw) * .07, p.z - Math.sin(human.yaw) * .07, human.yaw, M); } });
+  people = new People({ scene, h: (x, z, c) => M.h(x, z, c), player: current, eye: () => cam.position, boxes: () => loose.boxes, places: () => places, trees: W.trees, sky, sound, tr, toast, open: () => open, on: () => mission === 'free' && ready });
+  crew = new Crew({ ...human.g, G: 0, open: () => open, folk: () => people, player: current, active: () => active === 1 && !human.foot ? 1 : 0, fx, toast, put }); people.guests = [crew];
   human.sit(0);
   input = new Input($('#c'), onInput); document.body.classList.toggle('touch', input.touch); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   worker.onmessage = onSim;
   applyVideo(); addEventListener('resize', resize); await mark('ground', load('free')); clearInterval(watch); booted = true; tick(); $('#load').classList.add('gone'); renderCards(); requestAnimationFrame(frame);
   places = new Places(scene, renderer, Q.reach, Q.detail, W.trees); places.loose = loose; traffic = new Traffic(scene, renderer, Q.cars, Q.detail);
   if (early.length < FLEET.length) loadFleet(renderer, FLEET.slice(2)).then(late => [D, loader, roller].forEach((v, i) => v.attach(late[i]))).then(refit).catch(console.warn);
-  window.__game = { cull, human, get footCam() { return footCam; }, set footCam(v) { footCam = v; }, act, car, open, get loose() { return loose; }, get finds() { return finds; }, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
+  window.__game = { cull, human, people, crew, get footCam() { return footCam; }, set footCam(v) { footCam = v; }, act, car, open, get loose() { return loose; }, get finds() { return finds; }, get places() { return places; }, get traffic() { return traffic; }, sky, ORG, FAR, W, follow, get M() { return M; }, get T() { return T; }, get D() {return D;},loader,roller, get active(){return active;}, use,  get metrics() { return metrics; }, U, input, look, cam, fx, renderer, pipe, stats, start, load, setCam: i => camMode = i, get sim() { return simMs; }, get buf() { return buf; }, set scale(v) { scale = v; fixed = true; resize(); }, get state() { return { mode, mission, won, holdT, scale }; }, step: d => tickGame(d) };
 }
 let fixed = false; const stats = { fps: 0 };
 function buildProps(P) {
@@ -170,6 +174,7 @@ function onSim({ data: d }) {
   if (d.left) keepEdits(d.left);
   if (d.org[0] !== ORG.x || d.org[1] !== ORG.z) { trails.shift(...d.org); [ORG.x, ORG.z] = d.org; U.org.value.set(...d.org); W.far.position.set(d.org[0], 0, d.org[1]); W.shift(...d.org); wetT = 0; shifting = 0; foliageTimer = 0; }
   busy = false; if (buf) back = buf; buf = d.buf; metrics = d.metrics; simMs += ((d.ms || 0) - simMs) * .1; U.T0.value.image.data = buf.T0; U.T1.value.image.data = buf.T1; U.T2.value.image.data = buf.T2; U.T0.value.needsUpdate = U.T1.value.needsUpdate = U.T2.value.needsUpdate = true; M.T0 = buf.T0; if (W && --wetT < 0) { wetT = 8; W.wet(buf.T0); }
+  if (d.hand) crew.got(d.hand.got);
   if(d.loaded?.got){loader.moisture=(loader.moisture*loader.load+d.loaded.moist)/(loader.load+d.loaded.got);loader.load+=d.loaded.got;if(loader.inZone())loader.delivered-=d.loaded.got;}
   if(mission==='pave' && !ORG.x && !ORG.z){
     const cell=v=>Math.round((v+HALF)/DX);
@@ -183,7 +188,7 @@ function onSim({ data: d }) {
     loader.reset(wins()>=2||own(3));roller.reset(wins()>=3||own(4));car.reset({x:HOME[5][0],z:HOME[5][1],yaw:HOME[5][2]});car.root.visible=mission==='free';
     placeProps(1); resetDone && resetDone(); }
 }
-function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), loader:loader.cuts, loaderRoom:Math.max(0,2-loader.load),drum:roller.marks, digs: M.digs.concat(D.cuts), deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake, rain: sky.rain }; if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); if(D.moving>.02) m.track=(m.track||[]).concat(D.trackPts()); loader.cuts=[];roller.marks=[];D.cuts=[]; M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
+function pump(dt) { simDt += dt; if (busy || !ready) return; busy = true; const m = { type: 'step', dt: Math.min(.05, simDt), loader:loader.cuts, loaderRoom:Math.max(0,2-loader.load),drum:roller.marks, digs: M.digs.concat(D.cuts), deposits: deps.concat(fx.dep), room: Math.max(0, 1.34 - M.load), lake, rain: sky.rain }; if (crew?.dig.length) { m.crew = crew.dig; crew.dig = []; } if (M.shell && Math.hypot(...(M.tipV || [0])) > .03) m.shove = { pts: M.shell, vx: M.tipV[0], vz: M.tipV[2] }; if (M.scoop) m.scoop = M.scoop; if (M.moving > .05 || (moved++ & 31) === 0) m.track = M.trackPts(); if (T.moving > .02) m.track = (m.track || []).concat(T.trackPts()); if(D.moving>.02) m.track=(m.track||[]).concat(D.trackPts()); loader.cuts=[];roller.marks=[];D.cuts=[]; M.digs = []; deps = []; fx.dep = []; simDt = 0; const tr = []; if (back) { m.buf = back; tr.push(back.T0.buffer, back.T1.buffer, back.T2.buffer); back = null; } worker.postMessage(m, tr); }
 // Keeps the simulated ground around whatever is being driven, leading a little in the direction of travel.
 function follow(V) {
   if (shifting && performance.now() - shifting < 9000) return; const v = (V.speed || 0) * 1.3, x = V.x + Math.cos(V.yaw) * v, z = V.z - Math.sin(V.yaw) * v; if (Math.max(Math.abs(x - ORG.x), Math.abs(z - ORG.z)) < (mission === 'free' ? 22 : 47)) return;
@@ -264,10 +269,11 @@ function choice(){
   if(!human.foot)return {say:'Get out',run:()=>human.leave()};
   if(human.busy)return null;
   if(human.item){if(human.byTruck()&&(mission==='free'||T.root.visible))return {say:'Put it in the truck',run:()=>human.put('truck')};return human.speed>2?{say:'Throw',run:()=>human.put('throw')}:{say:'Put down',run:()=>human.put()};}
+  const p=mission==='free'&&people.near(human);if(p)return people.with===p?null:{say:'Talk to {0}',name:p.d.short,run:()=>people.talk(p)};
   const e=human.within();if(e)return {say:'Pick up',run:()=>human.pick(e)};
   const i=human.nearest();return i>=0?{say:'Get in: {0}',name:BOARD[i].name,run:()=>human.enter(i)}:null;
 }
-function act(){if(mode==='play'&&!paused)choice()?.run();}
+function act(){if(people?.with&&!paused){people.first();return;}if(mode==='play'&&!paused)choice()?.run();}
 function cycleCam(){
   if(human.foot){footCam^=1;sm.init=false;toast(footCam?'Through your own eyes':'Outside view');return;}
   camMode=(camMode+1)%3;
@@ -281,7 +287,7 @@ function onInput(t, a, b) {
   if(paused && a!=='Escape') return;
   if (t === 'look') { const k = .0042; look.idle = 0; if (mode !== 'play') return; if (human.foot) { look.wy -= a * k; look.wp = cl(look.wp + b * k * (footCam ? 1 : 1), footCam ? -1.2 : -.35, 1.3); look.still = 0; } else if (camMode === 0) { look.yaw = cl(look.yaw - a * k, -2.6, 2.6); look.pitch = cl(look.pitch - b * k, -.9, .8); } else if (camMode === 1) { look.oy -= a * k; look.op = cl(look.op + b * k, -.05, 1.4); } else { look.fy -= a * k; look.fp = cl(look.fp + b * k, .02, 1.4); } }
   else if (t === 'zoom') { if (human.foot) look.wd = cl(look.wd + a * .8, 1.6, 9); else if (camMode === 1) look.dist = cl(look.dist + a * 1.5, 6, 32); else if (camMode === 2) look.fd = cl(look.fd + a * 1.5, 3, 24); else fovAdd = cl(fovAdd + a * 6, -28, 16); }
-  else if (t === 'key' && mode === 'play') { if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if (a === 'KeyE') act(); else if (a === 'Space') human.hop = human.foot; else if(a==='Digit4')use(3); else if(a==='Digit5')use(4); else if(a==='Digit6')use(active===5?0:5); else if(a==='KeyN')open.open(); else if(a==='KeyG')keepLevel(); else if(a==='KeyB') use(active===2?0:2); else if (a === 'KeyT') use(active?0:1); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') { if (mission === 'free') recover(); else start(mission); } else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
+  else if (t === 'key' && mode === 'play') { if (a === 'Escape' && people.with) people.hush(); else if (a === 'KeyC' || a === 'KeyV') cycleCam(); else if (a === 'KeyE') act(); else if (a === 'Space') human.hop = human.foot; else if(a==='Digit4')use(3); else if(a==='Digit5')use(4); else if(a==='Digit6')use(active===5?0:5); else if(a==='KeyN')open.open(); else if(a==='KeyG')keepLevel(); else if(a==='KeyB') use(active===2?0:2); else if (a === 'KeyT') use(active?0:1); else if (a === 'KeyF') { look.yaw = look.pitch = 0; } else if (a === 'KeyH') $('#help').hidden = !$('#help').hidden; else if (a === 'KeyR') { if (mission === 'free') recover(); else start(mission); } else if (a === 'KeyM') toggleMute(); else if (a === 'Escape') { if (!$('#help').hidden) $('#help').hidden = true; else setPause(!paused); } }
 }
 // Android back button: close what is open, then pause, then the mission list. False leaves the app.
 window.__back = () => {
@@ -414,14 +420,14 @@ function drawScreens() {
 let falling = [], wetT = 0;
 function tickGame(dt) {
   const on = mode === 'play' && !paused; if (!ready || !M.T0) return; const inp = on ? input.read() : { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; if (input.override) Object.assign(inp, input.override);
-  if (!paused) { time += dt; U.time.value = time; const Z = { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; const at = human.foot ? -1 : active; M.update(dt, at ? Z : inp, fx); T.update(dt, at===1 ? inp : Z, fx); D.update(dt,at===2 ? inp : Z);
+  if (!paused) { time += dt; U.time.value = time; const Z = { swing: 0, boom: 0, stick: 0, bucket: 0, track: [0, 0], f: 0, t: 0, lift: 0 }; const at = human.foot ? -1 : active; M.update(dt, at ? Z : inp, fx); T.update(dt, at===1 ? inp : crew?.driving ? crew.inp : Z, fx); D.update(dt,at===2 ? inp : Z);
     loader.update(dt,at===3?inp:Z,fx);roller.update(dt,at===4?inp:Z,fx);if(mission==='free'){car.update(dt,at===5?inp:Z);if(car.crash>3)sound.hit(Math.min(1,car.crash/12),70);}
     if (human.foot) { look.wy -= (inp.bucket || 0) * dt * 2; look.still = (look.still || 0) + dt; if (input.touch && look.still > 1.2 && human.speed > .6 && !footCam) { const q = Math.atan2(Math.sin(human.yaw + Math.PI - look.wy), Math.cos(human.yaw + Math.PI - look.wy)); look.wy += q * Math.min(1, dt * 1.1) * (Math.abs(q) < 2.4 ? 1 : 0); } if (footCam && human.speed < .1 && !human.act) { const q = Math.atan2(Math.sin(look.wy + Math.PI - human.yaw), Math.cos(look.wy + Math.PI - human.yaw)); if (Math.abs(q) > .5) human.yaw += (q - Math.sign(q) * .5) * Math.min(1, dt * 6); } }
     inp.jump = human.hop; human.hop = false; human.update(dt, inp, look.wy);
     trails.update(M,T,D,loader);
     if (falling.length) { for (const t of falling) { t.fall = Math.min(1.52, t.fall + dt * (.15 + t.fall * 1.6)); if (t.fall >= 1.52) t.gone = (t.gone || 0) + dt; } falling = falling.filter(t => (t.gone || 0) < .5); W.trees.write(); }
     places?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), Math.min(1, Math.max(0, (sky.dark - .3) * 2.2)), current()); if (mission === 'free') traffic?.update(dt, cam.position, (x, z, c) => M.h(x, z, c), [M,T,D,loader,roller,car,...human.foot ? [human] : []].filter(v => v.unlocked !== false), d => d < 60 && sound.horn(1 - d / 60)); if (on && mission === 'free') { open.update(dt, metrics); finds.update(dt); }
-    dock();
+    people?.update(dt); crew?.step(dt); dock();
     foliageTimer -= dt;
     if (foliageTimer <= 0) { refreshFerns?.(M, cam.position); foliageTimer = .25; }
     follow(current()); const aim = human.foot ? AIM[6] : AIM[active]; aim.yaw = current().yaw + (active || human.foot ? 0 : M.swing); sky.update(dt, mode === 'play' && mission === 'free', current(), aim); if (Math.hypot(cam.position.x - treeAt[0], cam.position.z - treeAt[1]) > 7 || W.trees.changed) { W.trees.changed = false; treeAt = [cam.position.x, cam.position.z]; W.trees.refresh(...treeAt); }

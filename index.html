@@ -32,6 +32,7 @@
 <link rel="modulepreload" href="js/i18n.js">
 <link rel="modulepreload" href="js/finds.js">
 <link rel="modulepreload" href="js/story.js">
+<link rel="modulepreload" href="js/people.js">
 </head>
 <body>
 <canvas id="c" aria-label="Excavator game view"></canvas>
@@ -44,6 +45,7 @@
   <div class="stick" id="stickL"><b class="t dg">Arm out</b><b class="b dg">Arm in</b><b class="l dg">Swing</b><b class="r dg">Swing</b><b class="t dr">Forward</b><b class="b dr">Back</b><b class="l dr">Left</b><b class="r dr">Right</b><i></i></div>
   <div class="stick" id="stickR"><b class="t ex">Boom down</b><b class="b ex">Boom up</b><b class="l ex">Curl</b><b class="r ex">Dump</b><b class="t tr">Bed up</b><b class="b tr">Bed down</b><i></i></div>
 </div>
+<div id="talk" hidden role="dialog" aria-labelledby="talkN"><b id="talkN"></b><p id="talkP"></p><div id="talkB"></div></div>
 <div id="toast" role="status"></div>
 <div id="menu"><div class="in"><h1>MITTI</h1><p class="sub">EXCAVATOR SIMULATOR</p><div id="cards"></div><div class="row"><button id="settingsOpen">Settings</button><button id="bHelp2" class="ghost">Controls</button></div></div></div>
 <div class="modal" id="help" hidden><div class="box"><h2>Controls</h2>

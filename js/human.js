@@ -21,7 +21,7 @@ export const BOARD = [
 const a1 = new V3(), a2 = new V3(), a3 = new V3(), a4 = new V3(), a5 = new V3(), a6 = new V3(), q1 = new Q4(), q2 = new Q4(), q3 = new Q4(), q4 = new Q4();
 
 // Bends a two-part limb so that its end reaches the target. pole: which way the knee or elbow points.
-function reach(a, b, c, target, pole, w = 1) {
+export function reach(a, b, c, target, pole, w = 1) {
   if (w < .01) return; const keepA = a.quaternion.clone(), keepB = b.quaternion.clone();
   a.getWorldPosition(a1); b.getWorldPosition(a2); c.getWorldPosition(a3); const la = a1.distanceTo(a2), lb = a2.distanceTo(a3), n = a4.copy(target).sub(a1), d = cl(n.length(), abs(la - lb) + .02, la + lb - .004); n.normalize();
   const ca = cl((la * la + d * d - lb * lb) / (2 * la * d), -1, 1), p = a5.copy(pole).addScaledVector(n, -pole.dot(n)).normalize(), knee = a6.copy(a1).addScaledVector(n, la * ca).addScaledVector(p, la * sqrt(1 - ca * ca)), end = n.multiplyScalar(d).add(a1).clone();
@@ -32,10 +32,10 @@ function reach(a, b, c, target, pole, w = 1) {
 
 export class Human {
   // g: scene, M, fleet(), loose, places(), traffic(), trees, free(), sound, toast, tr, seated(i), left()
-  constructor(g) {
+  constructor(g, model) {
     this.g = g; this.foot = true; this.root = new THREE.Group(); this.root.visible = false; g.scene.add(this.root);
     Object.assign(this, { x: 0, y: 0, z: 0, yaw: 0, speed: 0, moving: 0, vx: 0, vz: 0, vy: 0, air: false, phase: 0, clock: 0, sink: 0, rest: 0, act: null, item: null, going: null, sitting: -1, name: 'On foot', wIdle: 1, wWalk: 0, wRun: 0, wSit: 0, wLook: 0, tDown: 0, strain: 0, rpm: 0, depth: 0 });
-    this.ready = new GLTFLoader().loadAsync('assets/worker.glb').then(o => this.dress(o)).catch(e => console.warn('person', e));
+    const L = new GLTFLoader(); this.ready = Promise.all([L.loadAsync('assets/worker.glb'), model && L.loadAsync(model)]).then(([w, o]) => { if (o) o.animations = w.animations; this.dress(o || w); }).catch(e => console.warn('person', e));
   }
   dress(o) {
     const m = this.body = o.scene; m.traverse(q => { if (!q.isMesh) return; q.castShadow = q.receiveShadow = true; q.frustumCulled = false; for (const t of [q.material.map, q.material.normalMap]) if (t) t.anisotropy = 4; });
@@ -62,6 +62,7 @@ export class Human {
     for (const o of g.places()?.near(x, z) || []) box(o.x, o.z, o.c, o.s, o.a, o.b, o.top);
     g.loose.each(x, z, 4, e => this.loosely(e, round, box)); for (const b of g.loose.bodies) if (b.e && !b.hand && !b.held && b.thick > .2 && hypot(b.p.x - x, b.p.z - z) < 4) round(b.p.x, b.p.z, b.thick, b.p.y + b.thick, { body: b });
     g.trees.near(x, z, t => { if (!t.fall && !t.dead && t.s > .35) round(t.x, t.z, .17 * t.s, 99); });
+    for (const p of g.people()) if (p !== this && p.root.visible && hypot(p.x - x, p.z - z) < 6) round(p.x, p.z, .24, p.y + 1.8);
     for (const q of g.traffic()) if (hypot(q.x - x, q.z - z) < 12) box(q.x, q.z, cos(q.yaw), sin(q.yaw), q.len / 2, 1.05, q.y + 2.4);
     return out;
   }
