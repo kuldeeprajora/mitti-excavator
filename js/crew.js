@@ -58,13 +58,19 @@ export class Crew extends Human {
   giveUp() { if (this.task?.kind === 'drive' || this.sitting === 1) { this.task = null; this.inp = Z(); const [x, z] = this.loc(1.8, -3); this.stand(x, z); this.root.visible = true; } }
 
   step(dt) {
-    const T = this.T, on = this.g.free(); if (!on || !this.b) { this.root.visible = this.tool.visible = false; if (!on) this.task = null; return; } this.root.visible = true; this.inp = Z(); this.tool.visible = false;
+    const T = this.T, on = this.g.free(); if (!on || !this.b) { this.root.visible = this.tool.visible = false; if (!on) { this.task = null; this.posted = this.post = 0; } return; } this.root.visible = true; this.inp = Z(); this.tool.visible = false;
     if (this.g.active() === 1 && this.task?.kind === 'drive') this.giveUp();
     if (this.halt) { if (abs(T.speed) < .5) { this.halt = 0; this.leave(); } }
     if (this.task?.kind === 'drive') this.drive(dt); else if (this.task?.kind === 'load') { if (this.foot && !this.act) this.dig1(dt); }
-    else if (this.foot && !this.act) { const [x, z] = this.loc(-1.2, 3.3), d = hypot(this.x - x, this.z - z); if (d > 30) { this.stand(x, z, T.yaw + PI / 2); } else if (d > 2.2 && !this.going && abs(T.speed) < .3 && !this.met) this.walkTo(x, z); }
+    else if (this.foot && !this.act) { const [x, z] = this.postAt(), d = hypot(this.x - x, this.z - z); this.lag = d > 2.2 && this.going ? (this.lag || 0) + dt : 0; if (!this.posted || d > 30 || this.lag > 15) { this.posted = 1; this.lag = 0; this.stand(x, z, T.yaw + PI / 2); } else if (d > 2.2 && !this.going && abs(T.speed) < .3 && !this.met) this.walkTo(x, z); }
     this.met = this.G.folk()?.with === this; if (this.met) { const p = this.G.player(); this.going = null; this.yaw += turn(this.yaw, atan2(-(p.z - this.z), p.x - this.x)) * min(1, dt * 5); }
     this.update(dt, this.driving ? this.inp : Z(), 0); if (this.shift) { this.shift = false; this.work(dt); }
+  }
+  // He waits beside the truck, on a side where no other machine can swing into him or has him in front of its cab.
+  postAt() {
+    const T = this.T, near = p => min(...this.g.fleet().filter(v => v !== T && v.unlocked !== false).map(v => hypot(v.x - p[0], v.z - p[1]))), flat = p => abs(this.g.M.h(p[0], p[1], 2) - this.g.M.h(T.x, T.z, 2)) < .7;
+    if (this.post) { const p = this.loc(...this.post); if (near(p) > 5.5 && flat(p)) return p; }
+    const L = [[-1.2, 3.3], [-1.2, -3.3], [-6.5, 1.5], [-6.5, -1.5], [6.5, -2], [6.5, 2], [-9.5, 0], [9.5, 0]], ok = L.filter(q => flat(this.loc(...q))); this.post = ok.find(q => near(this.loc(...q)) > 6) || (ok.length ? ok : L).reduce((a, b) => near(this.loc(...b)) > near(this.loc(...a)) ? b : a); return this.loc(...this.post);
   }
   walkTo(x, z, then) { this.going = { way: [[x, z]], t: 0, then: () => { this.going = null; this.vx = this.vz = this.speed = 0; then?.(); } }; }
 

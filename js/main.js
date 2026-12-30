@@ -244,7 +244,7 @@ function use(i,quiet){
 }
 function showFleet(){
   const free=mission==='free';
-  document.querySelectorAll('#fleetMenu [data-vehicle]').forEach(b=>{const i=+b.dataset.vehicle,own=ALL[i].unlocked!==false;b.hidden=free?i>5:!own;b.classList.toggle('ghost',i!==active);b.querySelector('span').textContent=i===active?tr('Driving now'):own?'':tr('Buy for {0}',rs(PRICE[i]));});
+  document.querySelectorAll('#fleetMenu [data-vehicle]').forEach(b=>{const i=+b.dataset.vehicle,own=ALL[i].unlocked!==false;b.hidden=free?i>5:!own;b.classList.toggle('ghost',i!==active||human.foot);b.querySelector('span').textContent=i===active&&!human.foot?tr('Driving now'):own?'':tr('Buy for {0}',rs(PRICE[i]));});
   document.querySelectorAll('#fleetMenu [data-pro]').forEach(b=>{const q=PRO[b.dataset.pro],got=free&&open.state.owned.includes(q.id);b.hidden=!free||ALL[b.dataset.pro].unlocked===false;b.classList.add('ghost');b.querySelector('span').textContent=got?tr('Yours'):tr('Buy for {0}',rs(q.price))+'. '+tr(q.about);});
   $('#toolRow').hidden=M.unlocked===false||!works.P;document.querySelectorAll('#fleetMenu [data-tool]').forEach(b=>{const k=b.dataset.tool,q=KIT[k];b.classList.toggle('ghost',tools.now!==k);b.querySelector('span').textContent=!free||!q.price||(open.state.tools||[]).includes(k)?'':'◆ '+q.price;});
   $('#fleetMoney').textContent=free?tr('You have {0}',rs(open.state.coins)):'';$('#fleetMenu').hidden=false;
@@ -257,10 +257,10 @@ function pickTool(k){
 }
 function buyPro(i){
   const q=PRO[i],v=[M,T,D][i];
-  if(open.state.owned.includes(q.id)){$('#fleetMenu').hidden=true;if(i!==active)use(i);return;}
+  if(open.state.owned.includes(q.id)){$('#fleetMenu').hidden=true;if(i!==active||human.foot)use(i);return;}
   if(v.unlocked===false){toast('Get the standard bulldozer first');return;}
   if(!open.buy(0,q.price,q.id))return;
-  refit().then(()=>{$('#fleetMenu').hidden=true;if(i!==active)use(i,true);sound.chime();toast(tr('{0} is yours',tr(q.name)));});
+  refit().then(()=>{$('#fleetMenu').hidden=true;if(i!==active||human.foot)use(i,true);sound.chime();toast(tr('{0} is yours',tr(q.name)));});
 }
 // One button for whatever extra the machine can do right now: hold a level, close the grab, hook a load, tie a rope.
 function extra(){
@@ -279,7 +279,7 @@ function showKeep(){const b=$('#bKeep'),e=works&&human?extra():null;if(b.hidden!
 function pickFleet(i){
   const v=ALL[i];
   if(v.unlocked===false){if(mission!=='free'||!PRICE[i]||!open.buy(i))return;v.unlocked=true;open.travel({x:current().x,z:current().z,name:'Delivered'},[v]);}
-  $('#fleetMenu').hidden=true;if(i!==active)use(i);
+  $('#fleetMenu').hidden=true;if(i!==active||human.foot)use(i);
 }
 // Puts the current machine back on level ground close by.
 function recover(){if(human.busy)return;open.travel({x:current().x,z:current().z,name:'Back on level ground'},[current()]);}
@@ -467,7 +467,7 @@ function tickGame(dt) {
     if (on) { played += dt; $('#load2').textContent = active===7 ? tr('Concrete {0} m³',mixer.left.toFixed(1)) : active===6 ? tr(crane.over?'Too heavy that far out':'Reach {0} m · hook {1} m up',crane.radius.toFixed(0),Math.max(0,crane.tip[1]-M.h(crane.tip[0],crane.tip[2])).toFixed(1)) : active===5 ? tr('Pickup') : active===3 ? tr('Loader {0} / 2 m³',loader.load.toFixed(2)) : active===4 ? tr('Roller {0} km/h',Math.abs(roller.speed*3.6).toFixed(1)) : active===2 ? tr('Blade {0} cm · {1} km/h',(D.lift*100).toFixed(0),Math.abs(D.speed*3.6).toFixed(1)) : active ? tr('Truck {0} / {1} m³',T.load.toFixed(1),T.cap) + (T.zone && T.load > .1 ? (() => { const d = Math.hypot(T.tip[0] - T.zone.x, T.tip[2] - T.zone.z); return d < T.zone.r ? tr('. Tip here') : tr('. Rear is {0} m from the marked area',d.toFixed(0)); })() : '') : tr('Bucket {0} m³, truck {1} m³',M.load.toFixed(1),T.load.toFixed(1)); const M_ = current(); if (works.id) { const g = works.state(metrics); $('#pbar i').style.width = g.v * 100 + '%'; $('#pval').textContent = g.text; holdT = played > 3 && g.done ? holdT + dt : 0; if (holdT > works.task.hold && !won) { won = true; sound.chime(); const s = open.state, d = s.tasks ||= {}, pay = works.task.pay; d[mission] = Math.min(d[mission] || 1e9, Math.round(played)); s.coins += pay; store.set('open', s);
       $('#winT').textContent = tr(works.task.name); $('#winS').textContent = tr('You earned {0}', rs(pay)) + ' · ' + tr('Finished in {0}. Best {1}.', fmt(played), fmt(d[mission])); $('#win').hidden = false; } }
     if (M_.stuck && (stuckT += dt) > .8) { toast(M_.depth > .9 ? 'Too deep to drive further' : 'The way is blocked. Turn, or level the ground first'); stuckT = -4; } else if (!M_.stuck) stuckT = Math.min(0, stuckT + dt); }
-  const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, human.foot ? { rpm: 0, strain: 0, hyd: 0, digging: 0, spilling: 0, moving: 0, off: 1 } : active ? { ...current(), digging: Math.max(D.digging,M.digging), spilling: Math.max(T.spilling, M.spilling) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play' && !human.foot, active, mode === 'play' && mission === 'free' && sky.dark < .25, { dark: sky.dark, rain: mission === 'free' || works.id ? sky.rain : 0, drum: mixer.left / 8.4 });
+  const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, human.foot ? { rpm: 0, strain: 0, hyd: 0, digging: 0, spilling: 0, moving: 0, off: 1 } : active ? { ...current(), digging: Math.max(D.digging || 0, M.digging || 0), spilling: Math.max(T.spilling || 0, M.spilling || 0) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play' && !human.foot, active, mode === 'play' && mission === 'free' && sky.dark < .25, { dark: sky.dark, rain: mission === 'free' || works.id ? sky.rain : 0, drum: mixer.left / 8.4 });
 }
 let treeAt = [1e6, 0]; const AIM = [{ yaw: 0, f: 1.2, up: 3.2 }, { yaw: 0, f: 3.9, up: 1.3 }, { yaw: 0, f: 2.2, up: 2 }, { yaw: 0, f: 2.6, up: 2.2 }, { yaw: 0, f: 2.6, up: 1.8 }, { yaw: 0, f: 2.6, up: 1 }, { yaw: 0, f: 5.2, up: 1.4 }, { yaw: 0, f: 4.9, up: 1.4 }, { yaw: 0, f: .25, up: 1.74 }];
 let stuckT = 0, last = 0, ft = 16;
