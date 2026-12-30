@@ -112,3 +112,15 @@ Run **Build offline apps** from GitHub Actions on main. Download the Android and
 ## v1.2 equipment and jobs
 
 Complete two different jobs to unlock Stockyard lift and the [wheel loader](https://tevy.dev/models/wheel-loader) (4). Drive into the pile with the arms lowered, curl with Left, raise with Up and tip forward with Right. After three different wins, use the [road roller](https://tevy.dev/models/road-roller) (5) on North road. Drive between the stakes to compact the lane. Both vehicles use tevy.dev v1 CC0 models. On touch devices, select Fleet and use the left stick for motion and the right stick for the loader.
+
+## On foot
+
+Press E, or tap the walking person, to climb out of a machine and walk. W A S D or the left stick moves, Shift or a full push runs, Space jumps, vaults a fence or pulls you up a bank. E also gets you into the nearest machine, and picks up and puts down cones, bales and finds. C switches between the outside view and the person's own eyes.
+
+`js/human.js` blends motion-captured clips by speed, then places feet and hands by two-bone inverse kinematics on the real ground, steps, rails and controls.
+
+The person and the clips come from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT License, Copyright (c) 2020 Microsoft. The licence is in `assets/worker-LICENSE.txt`. `tools/build_human.py` builds `assets/worker.glb` from the original files.
+
+## What is left out of each frame
+
+`js/cull.js` keeps work off the GPU: frustum culling per copy of a model and per patch of grass or clods, occlusion culling behind hills and buildings, one-sided drawing for models that are closed shells, and distance culling for parts thinner than a fraction of a pixel. Things outside the view stay if their shadow falls into it. In the browser console, `__game.cull.on = false` turns it off for comparison and `__game.cull.stats` shows the counts.

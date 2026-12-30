@@ -87,7 +87,7 @@ export class Open {
     const ok = (x, z, r) => { const h = FAR.h(x, z), n = lines(x, z); if (Math.max(Math.abs(x), Math.abs(z)) > 460 || h < -.2 || n.road - n.half < 2.6 || n.river < 21) return false; if (j?.x0 !== undefined && x > j.x0 - r && x < j.x1 + r && z > j.z0 - r && z < j.z1 + r) return false; if (j?.kind === 'haul' && Math.hypot(x - j.x, z - j.z) < 7) return false; for (const [a, b] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) if (Math.abs(FAR.h(x + a, z + b) - h) > .75) return false; if (g.places.gap(x, z) < 3.4 || FIELDS.some(f => Math.max(Math.abs(x - f.x) - f.w / 2, Math.abs(z - f.z) - f.l / 2) < 3)) return false; let tree = false; g.trees.near(x, z, t => { if (Math.hypot(t.x - x, t.z - z) < 3.6) tree = true; }); return !tree && used.every(u => Math.hypot(u[0] - x, u[1] - z) > 7.6); };
     const cargo = only ? [] : g.loose.load(); if (q.home) { g.home(); g.loose.unload(cargo); g.toast(q.name); return; }
     for (const v of L) { let s = null; for (let r = j ? 8 : 4; r < 90 && !s; r += 3) for (let a = 0; a < 6.28; a += 2.4 / r * 1.6) { const x = q.x + Math.cos(a) * r, z = q.z + Math.sin(a) * r; if (ok(x, z, 5)) { s = [x, z]; break; } } if (!s) continue; used.push(s); const yaw = Math.atan2(-(q.z - s[1]), q.x - s[0]); g.put(v, s[0], s[1], yaw); }
-    g.loose.unload(cargo); g.arrived(); g.toast(q.name);
+    g.loose.unload(cargo); g.arrived(!only); g.toast(q.name);
   }
   /* ------------------------------------------------------------------ map */
   items() { return [...this.offers().map(j => ({ job: j, name: j.name, x: j.x, z: j.z, pay: j.pay })), ...SPOTS, ...this.lands().map(l => ({ land: l, name: l.name, x: l.x, z: l.z }))]; }
@@ -106,6 +106,7 @@ export class Open {
     for (const s of SPOTS) { x.fillStyle = '#fff'; x.beginPath(); x.arc(s.x + 560, s.z + 560, 6, 0, 7); x.fill(); T(tr(s.name), s.x + 560, s.z + 546); }
     for (const j of this.offers()) { const a = j.x + 560, b = j.z + 560, on = this.sel?.job?.id === j.id || this.job?.id === j.id; x.fillStyle = on ? '#fff' : j.story ? '#f2b52c' : '#ef6c1a'; x.strokeStyle = '#141814'; x.lineWidth = 4; x.beginPath(); x.moveTo(a, b); x.lineTo(a - 13, b - 22); x.arc(a, b - 28, 15, 2.6, .54); x.closePath(); x.fill(); x.stroke(); x.fillStyle = on ? '#ef6c1a' : '#fff'; x.font = '800 20px system-ui'; x.textAlign = 'center'; x.fillText(j.story ? '★' : '◆', a, b - 21); }
     for (const v of this.g.fleet()) if (v.unlocked !== false) this.arrow(x, v.x + 560, v.z + 560, v.yaw, v === this.g.current(), 2);
+    { const v = this.g.current(); if (v.foot) this.arrow(x, v.x + 560, v.z + 560, v.yaw, true, 2); }
   }
   arrow(x, a, b, yaw, me, k = 1) { x.save(); x.translate(a, b); x.rotate(-yaw); x.scale(k, k); x.fillStyle = me ? '#ffb03a' : '#fff'; x.strokeStyle = '#111'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(7, 0); x.lineTo(-5, 4.6); x.lineTo(-2.4, 0); x.lineTo(-5, -4.6); x.closePath(); x.fill(); x.stroke(); x.restore(); }
   mini() {
@@ -138,7 +139,7 @@ export class Open {
   }
   buy(i, cost, name) { const s = this.state, p = cost || PRICE[i]; if (s.coins < p) { this.g.toast(tr('You need {0}. Finish contracts to earn it', rs(p))); return false; } s.coins -= p; s.owned.push(name || i); this.save(); return true; }
   /* ------------------------------------------------------------------ save */
-  save(ground) { if (!this.on || !this.live) return; const g = this.g, s = this.state; s.hour = g.sky.hour; s.at = g.fleet().map(v => [+v.x.toFixed(2), +v.z.toFixed(2), +v.yaw.toFixed(3), +(v.fuel ?? 1).toFixed(3)]); s.act = g.fleet().indexOf(g.current()); s.job = this.job?.id || null; s.finds = g.finds.save(); g.store.set('open', s); if (ground) g.worker.postMessage({ type: 'dump', id: 1 }); }
+  save(ground) { if (!this.on || !this.live) return; const g = this.g, s = this.state; s.hour = g.sky.hour; s.at = g.fleet().map(v => [+v.x.toFixed(2), +v.z.toFixed(2), +v.yaw.toFixed(3), +(v.fuel ?? 1).toFixed(3)]); s.act = g.seat(); s.me = g.walker(); s.job = this.job?.id || null; s.finds = g.finds.save(); g.store.set('open', s); if (ground) g.worker.postMessage({ type: 'dump', id: 1 }); }
   dumped(list) { idb('readwrite', o => o.put(list, 'edits')).catch(e => console.warn('save', e)); }
   edits() { return idb('readonly', o => o.get('edits')).catch(() => null); }
   async wipe() { this.live = false; this.g.store.set('open', {}); await idb('readwrite', o => o.delete('edits')).catch(() => 0); location.reload(); }

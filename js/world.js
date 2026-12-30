@@ -1,5 +1,6 @@
 // Everything that is drawn outdoors: ground, water, grass, clods, trees, sky.
 import * as THREE from 'three';
+import { wrapped } from './cull.js';
 import { LANE, STOCK, N, DX, HALF, noise } from './terrain.js';
 import { farGrid, waterGeo, FAR } from './far.js';
 const SPAN = N * DX;
@@ -140,8 +141,8 @@ export function buildWorld(scene, tx, q) {
   const depth = depthMat('', VDISP + 'vec3 transformed=pp;'), tiles = W.tiles = tileGeo(geo);
   for (const t of tiles) { const o = new THREE.Mesh(t.g, gm); o.receiveShadow = o.castShadow = true; o.customDepthMaterial = depth; scene.add(o); }
   // Tiles are culled against the view, so they have to follow the window; water is drawn only where there is some.
-  W.shift = (x, z) => { for (const t of tiles) t.g.boundingSphere.center.set(t.x + x, 0, t.z + z); };
-  W.wet = T0 => { for (const t of tiles) { let w = false; for (let j = t.j; j <= t.j1 && !w; j += 3) for (let i = t.i; i <= t.i1; i += 3) if (T0[(j * N + i) * 4 + 3] > .004) { w = true; break; } if (t.water) t.water.visible = w; } };
+  W.shift = (x, z) => { for (const t of tiles) { t.g.boundingSphere.center.set(t.x + x, 0, t.z + z); t.g.boundingSphere.radius = 32; } };
+  W.wet = T0 => { for (const t of tiles) { { let a = 1e9, b = -1e9; for (let j = t.j; j <= t.j1; j += 3) for (let i = t.i; i <= t.i1; i += 3) { const k = (j * N + i) * 4, h = T0[k]; a = Math.min(a, h); b = Math.max(b, h, T0[k + 1]); } const s = t.g.boundingSphere; s.center.y = (a + b) / 2; s.radius = Math.hypot(10.2, (b - a) / 2 + 1.5); } let w = false; for (let j = t.j; j <= t.j1 && !w; j += 3) for (let i = t.i; i <= t.i1; i += 3) if (T0[(j * N + i) * 4 + 3] > .004) { w = true; break; } if (t.water) t.water.visible = w; } };
 
   /* far terrain */
   { const h = 'varying vec3 vP;', head = 'attribute float skirt;' + h, m = patch(new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: .75, side: THREE.DoubleSide }), 'far2', head, null,
@@ -151,7 +152,7 @@ export function buildWorld(scene, tx, q) {
 
   /* grass tufts, wrapped around the camera */
   { const cnt = q.grass, p = [], nb = 6, seg = 3, ix = [], side = []; for (let b = 0; b < nb; b++) { const a = b / nb * 6.28 + b, ox = Math.cos(a * 2.3) * .09, oz = Math.sin(a * 1.7) * .09, le = .35 + .5 * ((b * 37 % 10) / 10), ht = .6 + .4 * ((b * 53 % 10) / 10); const o0 = p.length / 3; for (let s = 0; s <= seg; s++) { const t = s / seg, w = .0125 * (1 - t * .92); for (const e of s === seg ? [0] : [-1, 1]) { p.push(ox + Math.cos(a) * le * t * t * .35 + Math.sin(a) * w * e, ht * t * (1 - .18 * t), oz + Math.sin(a) * le * t * t * .35 - Math.cos(a) * w * e); side.push(t); } } for (let s = 0; s < seg - 1; s++) { const k = o0 + s * 2; ix.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } ix.push(o0 + seg * 2 - 2, o0 + seg * 2 - 1, o0 + seg * 2); }
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('tt', new THREE.Float32BufferAttribute(side, 1)); g.setIndex(ix); const r = new Float32Array(cnt * 4); for (let i = 0; i < r.length; i++) r[i] = Math.random(); g.setAttribute('rnd', new THREE.InstancedBufferAttribute(r, 4)); g.instanceCount = cnt;
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('tt', new THREE.Float32BufferAttribute(side, 1)); g.setIndex(ix);
     const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: U, vertexShader: COMMON + `attribute vec4 rnd; attribute float tt; uniform vec3 eye; uniform sampler2D F2; varying vec3 vC; varying float vDist;
       void main(){ const float R=56.; vec2 c=eye.xz; vec2 w=c+(fract(rnd.xy-c/R)-.5)*R; float dc=distance(w,c); float h,ds,dep=0.; 
         if(inWin(w,.3)){vec4 a=bil(T0,w);h=a.r;vec4 b=texture(T2,(w-org+HALF)/SPAN);ds=max(b.g,smoothstep(0.,.05,a.b));dep=a.a;}else{h=fh(w);ds=textureLod(F2,(w+560.)/1120.,0.).b;}
@@ -160,14 +161,14 @@ export function buildWorld(scene, tx, q) {
         if(s<.02) p*=0.; vec4 wp=vec4(w.x+p.x*s*1.6,h+p.y*s-.02,w.y+p.z*s*1.6,1.);
         vec3 base=mix(vec3(.030,.052,.010),vec3(.075,.085,.018),rnd.z),tip=mix(vec3(.13,.20,.035),vec3(.27,.26,.075),rnd.w*rnd.w*.8+.25*vn(w*.2)); vC=mix(base,tip,tt); vec3 V=normalize(cameraPosition-wp.xyz);
         float tr=pow(max(0.,dot(-V,sunDir)),3.)*.9; vC=vC*(sunCol*(.30+.32*tt+tr*tt)+amb*(.28+.45*tt)+lamp(wp.xyz)*(.3+.5*tt)); vec4 mv=viewMatrix*wp; vDist=-mv.z; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: COMMON + 'varying vec3 vC; varying float vDist; void main(){gl_FragColor=vec4(fogIt(vC,vDist),1.);}' }); const o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o); W.grass = o; }
+      fragmentShader: COMMON + 'varying vec3 vC; varying float vDist; void main(){gl_FragColor=vec4(fogIt(vC,vDist),1.);}' }); W.grass = wrapped(56, 6, cnt, g, g => { const o = new THREE.Mesh(g, m); scene.add(o); return o; }); }
 
   /* loose clods around the bucket */
-  const rock = W.rock = clodGeo(0, 3); { const cnt = q.clods, g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', rock.attributes.position); g.setAttribute('normal', rock.attributes.normal); const r = new Float32Array(cnt * 4); for (let i = 0; i < r.length; i++) r[i] = Math.random(); g.setAttribute('rnd', new THREE.InstancedBufferAttribute(r, 4)); g.instanceCount = cnt;
+  const rock = W.rock = clodGeo(0, 3); { const cnt = q.clods, g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', rock.attributes.position); g.setAttribute('normal', rock.attributes.normal); g.index = rock.index;
     const vh = `attribute vec4 rnd; uniform vec3 focus; varying vec3 vCc; mat3 rotq(vec3 a){vec3 c=cos(a),s=sin(a);return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);}
       vec3 place(vec3 q,out vec3 col,out mat3 M){const float R=24.;vec2 w=focus.xz+(fract(rnd.xy-focus.xz/R)-.5)*R;vec4 a=bil(T0,w);vec4 b=texture(T2,(w-org+HALF)/SPAN);float k=(inWin(w,.3)?1.:0.)*smoothstep(.02,.28,a.b)*(1.-b.b*.8)*smoothstep(R*.5,R*.4,distance(w,focus.xz));float sz=(.016+.062*pow(rnd.z,5.)+.024*rnd.w)*k; if(k<.05)sz=0.;M=rotq(rnd.xyz*40.);col=mix(vec3(.21,.135,.082),vec3(.10,.060,.036),rnd.w)*mix(1.,.5,b.r);return vec3(w.x,a.r+sz*.25,w.y)+M*q*sz;}`;
     const m = patch(new THREE.MeshStandardMaterial({ roughness: .95, envMapIntensity: .7 }), 'clod', vh, 'mat3 M3;vec3 cc;vec3 p3=place(position,cc,M3);vCc=cc;vec3 objectNormal=M3*normal;', 'vec3 transformed=p3;', 'varying vec3 vCc;', 'diffuseColor.rgb=vCc;');
-    const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.receiveShadow = o.castShadow = true; o.customDepthMaterial = depthMat(vh, 'mat3 M3;vec3 cc;vec3 transformed=place(position,cc,M3);'); scene.add(o); W.clods = o; }
+    const depth = depthMat(vh, 'mat3 M3;vec3 cc;vec3 transformed=place(position,cc,M3);'); W.clods = wrapped(24, 4, cnt, g, g => { const o = new THREE.Mesh(g, m); o.receiveShadow = o.castShadow = true; o.customDepthMaterial = depth; scene.add(o); return o; }); }
 
   /* trees: thousands exist; the closest are full 3D models, the rest are pictures of the same models (tools/bake_trees.mjs) */
   { const src = FAR.trees, all = src.length / 5, step = q.trees / 11000, L = []; for (let i = 0, a = 0; i < all; i++) { a += step; if (a < 1) continue; a--; const o = i * 5, x = src[o] / 50, z = src[o + 1] / 50, s = src[o + 2] / 1000; L.push({ x, z, y: FAR.h(x, z) - (s < .4 ? .3 : .15), s, t: src[o + 3], r: src[o + 4] / 100, fall: 0, dir: 0, dead: false }); }
@@ -181,8 +182,8 @@ export function buildWorld(scene, tx, q) {
         near.sort((a, b) => a[0] - b[0]); if (l.length > cap) { l.sort((a, b) => a[0] - b[0]); l.length = cap; } W.trees.shown = l.map(e => e[1]); W.trees.write(); g.instanceCount = l.length; },
       write() {
         W.trees.shown.forEach((t, i) => { A.array.set([t.x, t.y, t.z, t.s], i * 4); B.array.set([t.t, t.r, t.fall, t.dir], i * 4); }); A.needsUpdate = B.needsUpdate = true;
-        for (const k of W.trees.solid) for (const e of k || []) e.n = 0; for (const [, t, e] of W.trees.close || []) { if (e.n >= e.cap) continue; mt.makeRotationY(t.r); if (t.fall) mt.premultiply(mf.makeRotationAxis(ax.set(Math.sin(t.dir), 0, -Math.cos(t.dir)), t.fall)); mt.scale(ax.setScalar(t.s)).setPosition(t.x, t.y, t.z); for (const m of e.meshes) mt.toArray(m.instanceMatrix.array, e.n * 16); e.n++; }
-        for (const k of W.trees.solid) for (const e of k || []) for (const m of e.meshes) { m.count = e.n; m.visible = e.n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, e.n * 16); m.instanceMatrix.needsUpdate = true; }
+        for (const k of W.trees.solid) for (const e of k || []) e.n = 0; for (const [, t, e] of W.trees.close || []) { if (e.n >= e.cap) continue; mt.makeRotationY(t.r); if (t.fall) mt.premultiply(mf.makeRotationAxis(ax.set(Math.sin(t.dir), 0, -Math.cos(t.dir)), t.fall)); mt.scale(ax.setScalar(t.s)).setPosition(t.x, t.y, t.z); e.flock.put(e.n, mt, null); e.n++; }
+        for (const k of W.trees.solid) for (const e of k || []) e.flock.done(e.n);
       } };
     const mt = new THREE.Matrix4(), mf = new THREE.Matrix4(), ax = new THREE.Vector3();
     const vs = COMMON + `attribute vec4 tp; attribute vec4 tq; uniform vec3 dim[4]; varying vec2 vU; varying vec3 vR,vF; varying float vDist,vT,vH,vKind; varying vec3 vW; void main(){ vec3 d=cameraPosition-tp.xyz; d.y=0.; d=normalize(d); vF=d; vR=vec3(d.z,0.,-d.x); float az=atan(d.x,d.z)-tq.y; float k=mod(floor(az/.785398+.5)+16.,8.);

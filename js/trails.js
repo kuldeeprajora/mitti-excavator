@@ -43,6 +43,19 @@ export class Trails {
       }
     }
   }
+  // one boot: a sole and a heel, about 30 cm long
+  boot(x, z, yaw, ground) {
+    if (Math.abs(x-ORG.x) > HALF-1 || Math.abs(z-ORG.z) > HALF-1) return;
+    const s = this.scale, n = this.size, c = Math.cos(yaw), d = Math.sin(yaw), u = x*s, v = z*s, r = Math.ceil(s*.18);
+    for (let j = Math.floor(v)-r; j <= v+r; j++) for (let i = Math.floor(u)-r; i <= u+r; i++) {
+      const dx = (i+.5-u)/s, dz = (j+.5-v)/s, a = Math.abs(dx*d + dz*c), b = dx*c - dz*d;
+      if (a > .062 || Math.abs(b) > .155) continue;
+      const k = 2*(((j%n+n)%n)*n+(i%n+n)%n);
+      this.data[k] = b < -.03 && b > -.075 ? 60 : 170;
+      this.data[k+1] = THREE.MathUtils.clamp(Math.round((ground.h(x+dx,z+dz)+6)*20),0,255);
+    }
+    this.pending = true;
+  }
   follow(key, vehicle, forward, lateral, steer, ground) {
     if (Math.abs(vehicle.x-ORG.x) > HALF-4 || Math.abs(vehicle.z-ORG.z) > HALF-4) { this.previous.delete(key); return false; }
     const {x,z,yaw} = vehicle, c = Math.cos(yaw), s = Math.sin(yaw);

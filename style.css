@@ -123,3 +123,8 @@ summary{cursor:pointer;padding:8px 0;font-weight:600;color:#ffc78f}details p{mar
 #obj.small.idle.empty{opacity:0;pointer-events:none}
 @media(max-height:480px){#pause .box{grid-template-columns:1fr 1fr}#pause :is(h2,label,#bResume){grid-column:1/-1}#pause .pair{display:contents}#pause #bMenu{grid-column:1/-1}}
 #help th{padding-right:14px}#help #bHelpX{box-shadow:0 24px 0 #1b1510}
+
+/* on foot */
+#act,#jump{position:absolute;display:block;pointer-events:auto}#act[hidden]{display:none}#act{left:50%;bottom:74px;transform:translateX(-50%);background:var(--acc);box-shadow:0 3px 14px #0006;white-space:nowrap}#jump{display:none}
+.touch #act{left:auto;transform:none;right:max(24px,env(safe-area-inset-right));bottom:calc(max(24px,env(safe-area-inset-bottom)) + 96px);padding:17px 20px}.touch.foot #jump{display:block;right:max(24px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));width:80px;height:80px;border-radius:50%;padding:0;background:#17120d66;border:2px solid #ffffff30}
+.foot #stickR,.foot #bDrive,.foot #bKeep,.foot .stick .dg,.foot #keys :is(.ex,.tr,.cab){display:none!important}.foot .stick .dr{display:block!important}#keys .ft{display:none}.foot #keys .ft{display:block}

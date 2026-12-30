@@ -11,7 +11,7 @@ const SPEC = {
   'hazel-shrub': { mode: 'flat', r: .7 }, 'banana-plant': { mode: 'flat', r: .35 }, 'dairy-cow': { mode: 'alive', r: 1.1 }, 'road-worker': { mode: 'alive', r: .4 },
 };
 const PROPS = { cone: { f: 260, float: 1 }, stake: { f: 220, thin: 1, float: 1 }, barrier: { f: 160 }, pipe: { f: 55, tube: 1, half: [1.25, .6, .6] }, find: { f: 210, slow: .03 }, sign: { f: 190, thin: 1, float: 1 } };
-const SIZE = [[1.95, 1.5, 1.25], [3.5, 1.3, 1.25], [2.5, 1.75, 1.7], [2.9, 1.4, 1.8], [2.5, 1.25, 1.8], [2.35, .98, 1.5]], HEAVY = [1, 0, 1, 1, 1, 0], CELL = 8, MAX = 44;
+export const SIZE = [[1.95, 1.5, 1.25], [3.5, 1.3, 1.25], [2.5, 1.75, 1.7], [2.9, 1.4, 1.8], [2.5, 1.25, 1.8], [2.35, .98, 1.5]], HEAVY = [1, 0, 1, 1, 1, 0], CELL = 8, MAX = 44;
 const t1 = new V3(), t2 = new V3(), t3 = new V3(), t4 = new V3(), dq = new THREE.Quaternion(), m1 = new THREE.Matrix4(), one = new V3(1, 1, 1), sc = new V3();
 
 export class Loose {
@@ -26,7 +26,7 @@ export class Loose {
   restore(kind) { const old = this.saved[kind.name]; if (!old) return; for (const i in old) { const e = kind.loose[i], a = old[i]; if (!e) continue; if (!a) { e.o.dead = true; this.leave(e); } else { const it = e.o; it.matrix.fromArray(m1.compose(t1.set(a[0], a[1], a[2]), dq.set(a[3], a[4], a[5], a[6]), sc.set(it.s || 1, it.sy || it.s || 1, it.s || 1)).elements); Object.assign(it, { x: a[0], y: a[1], z: a[2], set: true, soft: 0, moved: 1 }); this.enter(e); if (e.s.lamp) this.unlight(e); } } this.dirty(kind); }
   resume() { for (const k of this.kinds.values()) this.restore(k); }
   note(e) { if (!e.kind) return; const l = this.saved[e.kind.name] ||= {}, it = e.o; l[e.i] = it.dead ? 0 : (it.matrix.decompose(t1, dq, sc), [t1.x, t1.y, t1.z, dq.x, dq.y, dq.z, dq.w].map(v => +v.toFixed(3))); }
-  addProp(name, p, extra) { const s = PROPS[name]; if (!s) return; const b = new THREE.Box3(), o = p.o, q = o.quaternion.clone(), at = o.position.clone(); o.quaternion.identity(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); b.setFromObject(o); o.quaternion.copy(q); o.position.copy(at); const c = b.getCenter(new V3()), h = b.getSize(new V3()).multiplyScalar(.5); const e = { o: p, prop: 1, home: [p.x, p.z, at.clone(), q], s: { mode: 'body', ...s, ...extra, half: [max(h.x, .03), max(h.y, .03), max(h.z, .03)], mid: c } }; this.enter(e); this.props.push(e); return e; }
+  addProp(name, p, extra) { const s = PROPS[name]; if (!s) return; const b = new THREE.Box3(), o = p.o, q = o.quaternion.clone(), at = o.position.clone(); o.quaternion.identity(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); b.setFromObject(o); o.quaternion.copy(q); o.position.copy(at); const c = b.getCenter(new V3()), h = b.getSize(new V3()).multiplyScalar(.5); const e = { o: p, n: name, prop: 1, home: [p.x, p.z, at.clone(), q], s: { mode: 'body', ...s, ...extra, half: [max(h.x, .03), max(h.y, .03), max(h.z, .03)], mid: c } }; this.enter(e); this.props.push(e); return e; }
   removeProp(e) { if (e.body) this.drop(e.body); this.leave(e); const i = this.props.indexOf(e); if (i >= 0) this.props.splice(i, 1); }
   // Whatever lies in the truck keeps its place in the bed when the truck is moved by fast travel.
   load() { const T = this.g.T, c = cos(T.yaw), s = sin(T.yaw), o = []; const near = new Set(); this.each(T.x, T.z, 6, e => { if (e.cargo && !e.body) near.add(e); }); for (const e of near) this.wake(e).bed = true; for (const b of this.bodies) if (b.bed && !b.held) { const x = b.p.x - T.x, z = b.p.z - T.z; o.push([b, x * c - z * s, b.p.y - T.y, x * s + z * c, T.yaw]); } return o; }
@@ -68,7 +68,7 @@ export class Loose {
   make(half, p, q, v, s) {
     const [a, b, c] = half, P = []; if (s.round) for (const [x, y, z] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], ...[-1, 1].flatMap(i => [-1, 1].map(j => [.577, .577 * i, .577 * j]))]) P.push(new V3(x * a, y * b, z * c), new V3(-x * a, -y * b, -z * c)); else if (s.tube) for (const x of [-a, a]) for (let i = 0; i < 8; i++) P.push(new V3(x, b * cos(i * .7854), c * sin(i * .7854))); else for (const x of [-a, a]) for (const y of [-b, b]) for (const z of [-c, c]) P.push(new V3(x, y, z));
     const L = a >= b && a >= c ? 'x' : b >= c ? 'y' : 'z', ax = [-.85, -.7, -.5, -.25, 0, .25, .5, .85].map(k => { const o = new V3(); o[L] = k * max(a, b, c); return o; }), I = new V3(3 / (b * b + c * c), 3 / (a * a + c * c), 3 / (a * a + b * b)), lim = 3 / (.05 * .05 + .12 * .12); I.set(min(I.x, lim), min(I.y, lim), min(I.z, lim));
-    const o = { half, long: max(a, b, c), thick: [a, b, c].sort((i, j) => i - j)[1], pts: P, ax, I, p, q, v, w: new V3(), s, still: 0, R: hypot(a, b, c) }; if (this.bodies.length >= MAX) { const i = this.bodies.findIndex(q => !q.held); if (i >= 0) this.rest(this.bodies[i]); } this.bodies.push(o); return o;
+    const o = { half, long: max(a, b, c), thick: [a, b, c].sort((i, j) => i - j)[1], pts: P, ax, I, p, q, v, w: new V3(), s, still: 0, R: hypot(a, b, c) }; if (this.bodies.length >= MAX) { const i = this.bodies.findIndex(q => !q.held && !q.hand); if (i >= 0) this.rest(this.bodies[i]); } this.bodies.push(o); return o;
   }
   wake(e) {
     if (e.body) return e.body; const it = e.o; let pos, q, k = one; if (e.prop) { pos = it.o.position.clone(); q = it.o.quaternion.clone(); it.loose = true; } else { if (!it.set) e.kind.place(it, this.h); it.matrix.decompose(pos = new V3(), q = new THREE.Quaternion(), k = new V3()); }
@@ -119,6 +119,7 @@ export class Loose {
   }
   // Small things that lie in the bucket's mouth travel with it until it tips over.
   hold(b) {
+    if (b.hand) return true; // carried by the player, who moves it
     const M = this.g.M; if (b.held) { if (M.cap < .16) { const v = M.tipV || [0, 0, 0]; b.held = null; b.v.set(v[0] * .6, min(0, v[1]), v[2] * .6); b.w.set(0, 0, 0); b.still = -.5; return false; } b.held.p.lerp(t1.set(.82, max(.12, .5 - b.thick * .5), cl(b.held.p.z, -.3, .3)), .08); b.p.copy(b.held.p).applyMatrix4(this.buk); b.q.copy(this.bukQ).multiply(b.held.q); return true; }
     if (M.cap < .34 || b.thick > .62 || b.long > 2.1 || this.bodies.filter(o => o.held).length > 3) return false; const l = t1.copy(b.p).applyMatrix4(this.inv); if (abs(l.z) > .75 || l.x < .1 || l.x > 1.6 || l.y < -.45 || l.y > .8) return false; b.held = { p: l.clone(), q: this.bukQ.clone().conjugate().multiply(b.q) }; b.still = 0; return true;
   }

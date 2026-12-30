@@ -71,7 +71,7 @@ export class Finds {
   }
   remove(f) { const i = this.list.indexOf(f); if (i >= 0) this.list.splice(i, 1); this.g.loose().removeProp(f.e); this.g.scene.remove(f.o); if (f.glint) this.g.scene.remove(f.glint); }
   clear() { for (const f of [...this.list]) this.remove(f); this.acc = 0; }
-  held(f) { return !!f.e.body?.held; }
+  held(f) { return !!(f.e.body?.held || f.e.body?.hand); }
   loaded(f) { return !!(f.e.body ? f.e.body.bed : f.e.cargo); }
   // soil the bucket has just cut out of untouched ground, in m³
   dug(firm) { if (firm < 1e-4) return; const t = this.g.M.tip; if (!t) return; this.acc += firm; this.idle = 0; this.at = [t[0], t[1], t[2]]; }

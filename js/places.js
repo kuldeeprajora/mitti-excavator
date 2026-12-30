@@ -1,5 +1,6 @@
 // Villages, farms, poles, crops, animals: instanced models placed over the open world, drawn by distance.
 import * as THREE from 'three';
+import { Flock, building, closed } from './cull.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -16,7 +17,7 @@ export function bake(gltf, { pose, clip = 0, skip } = {}) {
   root.traverse(o => { if (!o.isMesh || skip?.(o)) return; const m = o.material, key = m.name + m.uuid, e = by.get(key) || by.set(key, { m, p: [], n: [], u: [], i: [], c: m.vertexColors ? [] : null }).get(key), g = o.geometry, P = g.attributes.position, N = g.attributes.normal, T = g.attributes.uv, K = g.attributes.color, base = e.p.length / 3; nm.getNormalMatrix(o.matrixWorld);
     for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); if (o.isSkinnedMesh) { o.applyBoneTransform(i, v); } v.applyMatrix4(o.matrixWorld); e.p.push(v.x, v.y, v.z); if (N) n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); e.n.push(n.x, n.y, n.z); e.u.push(T ? T.getX(i) : 0, T ? T.getY(i) : 0); if (e.c) K ? e.c.push(K.getX(i), K.getY(i), K.getZ(i)) : e.c.push(1, 1, 1); }
     if (g.index) for (let i = 0; i < g.index.count; i++) e.i.push(base + g.index.getX(i)); else for (let i = 0; i < P.count; i++) e.i.push(base + i); });
-  return [...by.values()].map(e => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(e.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(e.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(e.u, 2)); if (e.c) g.setAttribute('color', new THREE.Float32BufferAttribute(e.c, 3)); g.setIndex(e.i); return { g, m: plain(e.m) }; });
+  return [...by.values()].map(e => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(e.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(e.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(e.u, 2)); if (e.c) g.setAttribute('color', new THREE.Float32BufferAttribute(e.c, 3)); g.setIndex(e.i); const m = plain(e.m); if (m.side === THREE.DoubleSide && !m.transparent && !m.alphaTest && closed(g)) { m.side = THREE.FrontSide; m.shadowSide = THREE.DoubleSide; } return { g, m }; });
 }
 export const lampMats = [];
 // Leaves let sunlight through and are lit mostly from above, whichever way a single leaf faces.
@@ -38,12 +39,12 @@ function plain(m) { if (/^(adobe-house|village-house|village-shop|street_lamp)/.
 // the first time the player gets close enough to need them, so nobody downloads models they never walk up to.
 class Kind {
   constructor(scene, name, load, levels, items, opt) { Object.assign(this, { scene, name, load, items, opt }); this.lods = levels.map(([l, range]) => ({ l, range, meshes: null, busy: false })); for (const it of items) it.matrix = new THREE.Matrix4(); }
-  async fetch(q) { if (q.busy || q.meshes) return; q.busy = true; const last = q === this.lods[this.lods.length - 1], n = last ? this.items.length : Math.min(this.items.length, this.opt.cap || 160), parts = await this.load(this.name, q.l, this.opt); q.cap = Math.max(1, n);
-    q.meshes = parts.map(({ g, m }) => { const o = new THREE.InstancedMesh(g, m, q.cap); o.count = 0; o.visible = false; o.frustumCulled = false; o.castShadow = this.opt.shadow !== false && (!last || this.lods.length === 1); o.receiveShadow = true; if (m.transparent) { o.layers.set(1); o.castShadow = false; o.renderOrder = 6; } this.scene.add(o); return o; }); this.fresh = true; }
+  async fetch(q) { if (q.busy || q.meshes) return; q.busy = true; const last = q === this.lods[this.lods.length - 1], n = last ? this.items.length : Math.min(this.items.length, this.opt.cap || 160), parts = await this.load(this.name, q.l, this.opt); q.cap = Math.max(1, n); const flock = ms => { q.flock = new Flock(ms, q.cap); return ms; };
+    q.meshes = flock(parts.map(({ g, m }) => { const o = new THREE.InstancedMesh(g, m, q.cap); o.count = 0; o.visible = false; o.frustumCulled = false; o.castShadow = this.opt.shadow !== false && (!last || this.lods.length === 1); o.receiveShadow = true; if (m.transparent) { o.layers.set(1); o.castShadow = false; o.renderOrder = 6; } this.scene.add(o); return o; })); this.fresh = true; }
   place(it, h) { it.y = h(it.x, it.z) + (it.up || 0); const s = it.s || 1; it.matrix.makeRotationY(it.r || 0).scale(new THREE.Vector3(s, it.sy || s, s)).setPosition(it.x, it.y, it.z); it.set = true; }
   refresh(eye, k, h) {
-    const L = this.lods, n = L.map(() => 0); for (const it of this.items) { if (it.dead) continue; const d = Math.hypot(it.x - eye.x, it.z - eye.z); let l = L.findIndex(q => d < q.range * (q === L[L.length - 1] ? k : Math.max(.6, k))); if (l < 0) continue; if (!it.set || (it.soft && d < 60)) this.place(it, h); if (!L[l].meshes) this.fetch(L[l]).catch(e => console.warn(this.name, e)); while (l < L.length && (!L[l].meshes || n[l] >= L[l].cap)) l++; if (l >= L.length) continue; for (const m of L[l].meshes) it.matrix.toArray(m.instanceMatrix.array, n[l] * 16); n[l]++; }
-    L.forEach((q, l) => { for (const m of q.meshes || []) { m.count = n[l]; m.visible = n[l] > 0; if (n[l]) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n[l] * 16); m.instanceMatrix.needsUpdate = true; } } });
+    const L = this.lods, n = L.map(() => 0); for (const it of this.items) { if (it.dead) continue; const d = Math.hypot(it.x - eye.x, it.z - eye.z); let l = L.findIndex(q => d < q.range * (q === L[L.length - 1] ? k : Math.max(.6, k))); if (l < 0) continue; if (!it.set || (it.soft && d < 60)) this.place(it, h); if (!L[l].meshes) this.fetch(L[l]).catch(e => console.warn(this.name, e)); while (l < L.length && (!L[l].meshes || n[l] >= L[l].cap)) l++; if (l >= L.length) continue; L[l].flock.put(n[l], it.matrix, it); n[l]++; }
+    L.forEach((q, l) => q.flock?.done(n[l]));
   }
 }
 
@@ -59,7 +60,7 @@ export class Places {
     // near: how close the full-detail and the middle model take over
     const parts = (name, l, opt) => G(name, l).then(g => bake(g, opt)), add = async (name, far, items, opt = {}) => {
       if (!items.length) return; const [a, b] = opt.near || [28, 70], base = opt.base ?? 2, lv = opt.only ? [[base, far]] : this.detail > 1 ? [[0, a], [1, b], [base, far]] : this.detail ? [[0, a * .55], [1, b * .8], [base, far]] : [[1, b * .55], [base, far]]; const k = new Kind(this.scene, name, parts, lv.filter(([l, r], i) => i === lv.length - 1 || l < base && r > 0), items, opt); await k.fetch(k.lods[k.lods.length - 1]); this.kinds.push(k); this.fresh = true; this.loose?.register(k);
-      if (opt.box) for (const it of items) this.solid(it.x + (opt.box[3] || 0) * Math.cos(it.r || 0), it.z - (opt.box[3] || 0) * Math.sin(it.r || 0), it.r || 0, opt.box[0] * (it.s || 1), opt.box[1] * (it.s || 1), opt.box[2] * (it.s || 1), it.y0); return k; };
+      if (opt.box) for (const it of items) this.solid(it.x + (opt.box[3] || 0) * Math.cos(it.r || 0), it.z - (opt.box[3] || 0) * Math.sin(it.r || 0), it.r || 0, opt.box[0] * (it.s || 1), opt.box[1] * (it.s || 1), opt.box[2] * (it.s || 1), it.y0); if (opt.box && /house|shop|school|warehouse|barn|workshop/.test(name)) for (const it of items) building(it.x + (opt.box[3] || 0) * Math.cos(it.r || 0), it.z - (opt.box[3] || 0) * Math.sin(it.r || 0), it.r || 0, opt.box[0] * (it.s || 1), opt.box[1] * (it.s || 1), it.y0 ?? FAR.h(it.x, it.z), opt.box[2] * (it.s || 1)); return k; };
     const at = (x, z, r = 0, o = {}) => ({ x, z, r, ...o });
     // poles and lamps follow the roads
     const poles = [], lights = [], signs = [], fences = [];
@@ -94,7 +95,7 @@ export class Places {
       () => add('billboard-tower', 520, [at(150, 76, .35)], { near: [0, 90], box: [1, 1, 12] }), () => add('curve-warning-sign', 160, signs, {}), () => add('wooden-jetty', 260, [at(306, 316, .3, { y0: 0 })], {}), () => add('rowboat', 260, [at(302, 326, 1.1), at(313, 324, -.4)], { boat: 1 }).then(k => { for (const it of k.items) { it.set = true; it.matrix.makeRotationY(it.r).setPosition(it.x, WL - .16, it.z); } }), () => add('limestone-boulder-large', 240, [at(66, -300, 1), at(12, -300, 2, { s: 1.4 })], { box: [1.4, 1.1, 1.4] }),
     ];
     // full 3D trees around the player
-    const T = this.trees; ['scots-pine', 'grey-alder', 'plane-tree', 'umbrella-acacia'].forEach((n, t) => { const lv = this.detail > 1 ? [[0, 20, 40], [1, 62, 260]] : this.detail ? [[1, 40, 160]] : [[2, 34, 110]]; for (const [l, range, cap] of lv) jobs.unshift(async () => { const meshes = (await parts(n, l, {})).map(({ g, m }) => { const o = new THREE.InstancedMesh(g, m, cap); o.count = 0; o.visible = false; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; this.scene.add(o); return o; }), k = T.solid[t] ||= []; k.push({ range, cap, meshes, n: 0 }); k.sort((a, b) => a.range - b.range); T.changed = true; }); });
+    const T = this.trees; ['scots-pine', 'grey-alder', 'plane-tree', 'umbrella-acacia'].forEach((n, t) => { const lv = this.detail > 1 ? [[0, 20, 40], [1, 62, 260]] : this.detail ? [[1, 40, 160]] : [[2, 34, 110]]; for (const [l, range, cap] of lv) jobs.unshift(async () => { const meshes = (await parts(n, l, {})).map(({ g, m }) => { const o = new THREE.InstancedMesh(g, m, cap); o.count = 0; o.visible = false; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; this.scene.add(o); return o; }), k = T.solid[t] ||= []; k.push({ range, cap, meshes, flock: new Flock(meshes, cap), n: 0 }); k.sort((a, b) => a.range - b.range); T.changed = true; }); });
     // nearest things first, a few at a time so the game keeps running smoothly while they arrive
     const work = async () => { while (jobs.length) { const j = jobs.shift(); try { await j(); } catch (e) { console.warn(e); } await new Promise(r => setTimeout(r, 30)); } }; await Promise.all([work(), work(), work()]); this.done = true;
   }
@@ -104,7 +105,7 @@ export class Places {
     this.h = h; dusk.value = dark; for (const m of lampMats) m.emissiveIntensity = dark * 5;
     this.wait = (this.wait || 0) - dt; if (this.wait > 0 && !this.fresh) return; this.wait = .35; this.fresh = false;
     // machines flatten crops
-    if (V.moving > .02) for (const c of this.crops) if (!c.dead && Math.abs(c.x - V.x) < 2.6 && Math.abs(c.z - V.z) < 2.6) { c.dead = true; this.crushed = (this.crushed || 0) + 1; }
+    if (V.moving > .02 && !V.foot) for (const c of this.crops) if (!c.dead && Math.abs(c.x - V.x) < 2.6 && Math.abs(c.z - V.z) < 2.6) { c.dead = true; this.crushed = (this.crushed || 0) + 1; }
     for (const k of this.kinds) { k.refresh(eye, this.reach, h); if (k.fresh) { k.fresh = false; this.fresh = true; } }
     const g = U.glow.value; if (dark < .05) for (const q of g) q.w = 0; else { const l = this.lamps.map(p => [(p[0] - eye.x) ** 2 + (p[1] - eye.z) ** 2, p]).sort((a, b) => a[0] - b[0]); g.forEach((q, i) => q.set(l[i][1][0], h(...l[i][1]) + 6, l[i][1][1], dark)); }
   }
