@@ -23,7 +23,7 @@ export class Tools {
     if (this.now !== 'breaker') return;
     // the chisel hammers by itself as soon as it presses on something hard
     const [x, y, z] = M.tip, R = this.g.rubble(), G = M.h(x, z) > y - .06 && M.h(x, z, 2) < .05, rock = this.stone(x, y, z), wall = R?.touches(x, y, z, .28), on = driving && (wall || rock || G); this.hit = on; const k = on ? max(0, sin(this.t * 58)) : 0; this.chisel.position.x = 1.5 - .07 + .07 * k; if (!on) return;
-    M.vp += Math.sin(this.t * 58) * .012; M.strain = max(M.strain, .7); if ((this.beat -= dt) > 0) return; this.beat = .108; this.g.sound.hit(.42, 210 + Math.random() * 60); this.g.fx.puff(x, y, z, (Math.random() - .5), .5, (Math.random() - .5), .3, .16, .6, .8, 1.8);
+    M.vp += Math.sin(this.t * 58) * .012; M.strain = max(M.strain, .7); if ((this.beat -= dt) > 0) return; this.beat = .108; this.g.sound.hammer(); this.g.sound.hit(.12, 210 + Math.random() * 60); this.g.fx.puff(x, y, z, (Math.random() - .5), .5, (Math.random() - .5), .3, .16, .6, .8, 1.8);
     const d = this.dir(); if (wall) R.strike(x, y, z, .34, d.x * 1.1, d.y * 1.1, d.z * 1.1, .3); if (rock) { rock.hurt = (rock.hurt || 0) + .1; if (rock.hurt >= 1) this.g.split(rock); }
   }
   dir() { return new V3(1, 0, 0).transformDirection(this.g.M.bucketG.matrixWorld); }
