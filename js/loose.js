@@ -10,20 +10,22 @@ const SPEC = {
   'granite-boulder': { mode: 'body', half: [.76, .48, .52], cy: .4, round: 1, f: 55, big: .95 }, 'farm-tractor': { mode: 'body', half: [1.05, 1.3, 2.05], cy: 1.35, heavy: 1, f: 50 },
   'hazel-shrub': { mode: 'flat', r: .7 }, 'banana-plant': { mode: 'flat', r: .35 }, 'dairy-cow': { mode: 'alive', r: 1.1 }, 'road-worker': { mode: 'alive', r: .4 },
 };
-const PROPS = { cone: { f: 260, float: 1 }, stake: { f: 220, thin: 1, float: 1 }, barrier: { f: 160 }, pipe: { f: 55, tube: 1, half: [1.25, .6, .6] }, find: { f: 210, slow: .03 }, sign: { f: 190, thin: 1, float: 1 } };
-export const SIZE = [[1.95, 1.5, 1.25], [3.5, 1.3, 1.25], [2.5, 1.75, 1.7], [2.9, 1.4, 1.8], [2.5, 1.25, 1.8], [2.35, .98, 1.5]], HEAVY = [1, 0, 1, 1, 1, 0], CELL = 8, MAX = 44;
+const PROPS = { cone: { f: 260, float: 1 }, stake: { f: 220, thin: 1, float: 1 }, barrier: { f: 160 }, pipe: { f: 55, tube: 1, half: [1.25, .6, .6] }, find: { f: 210, slow: .03 }, sign: { f: 190, thin: 1, float: 1 }, chunk: { f: 70 }, rock: { f: 50, round: 1 } };
+export const SIZE = [[1.95, 1.5, 1.25], [3.5, 1.3, 1.25], [2.5, 1.75, 1.7], [2.9, 1.4, 1.8], [2.5, 1.25, 1.8], [2.35, .98, 1.5], [5.1, 1.27, 2.4], [4.8, 1.25, 3.2]], HEAVY = [1, 0, 1, 1, 1, 0, 0, 0], CELL = 8;
 const t1 = new V3(), t2 = new V3(), t3 = new V3(), t4 = new V3(), dq = new THREE.Quaternion(), m1 = new THREE.Matrix4(), one = new V3(1, 1, 1), sc = new V3();
 
 export class Loose {
-  constructor(g) { this.g = g; this.cells = new Map(); this.bodies = []; this.flats = []; this.kinds = new Map(); this.was = new Map(); this.packs = {}; this.boxes = []; this.props = []; this.T = 0; }
+  constructor(g) { this.g = g; this.cells = new Map(); this.bodies = []; this.flats = []; this.kinds = new Map(); this.was = new Map(); this.packs = {}; this.boxes = []; this.props = []; this.T = 0; this.max = 44; }
   get saved() { return this.g.state().broken ||= {}; }
   key(x, z) { return Math.floor(x / CELL) * 4096 + Math.floor(z / CELL); }
   enter(e) { const k = this.key(e.o.x, e.o.z); if (e.cell === k) return; this.leave(e); e.cell = k; (this.cells.get(k) || this.cells.set(k, []).get(k)).push(e); }
   leave(e) { if (e.cell === undefined) return; const l = this.cells.get(e.cell), i = l.indexOf(e); if (i >= 0) l.splice(i, 1); e.cell = undefined; }
   each(x, z, r, f) { for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) { const l = this.cells.get(i * 4096 + j); if (l) for (let q = l.length - 1; q >= 0; q--) f(l[q]); } }
   // one kind of placed model; what the player already knocked over comes back the way it was left
-  register(kind) { const s = SPEC[kind.name]; if (!s) return; this.kinds.set(kind.name, kind); kind.loose = kind.items.map((it, i) => { const e = { o: it, i, s, kind }; this.enter(e); return e; }); this.restore(kind); }
+  register(kind) { const s = SPEC[kind.name]; if (!s) return; this.kinds.set(kind.name, kind); kind.loose = kind.items.map((it, i) => { const e = { o: it, i, s, kind, was: { ...it } }; this.enter(e); return e; }); this.restore(kind); }
   restore(kind) { const old = this.saved[kind.name]; if (!old) return; for (const i in old) { const e = kind.loose[i], a = old[i]; if (!e) continue; if (!a) { e.o.dead = true; this.leave(e); } else { const it = e.o; it.matrix.fromArray(m1.compose(t1.set(a[0], a[1], a[2]), dq.set(a[3], a[4], a[5], a[6]), sc.set(it.s || 1, it.sy || it.s || 1, it.s || 1)).elements); Object.assign(it, { x: a[0], y: a[1], z: a[2], set: true, soft: 0, moved: 1 }); this.enter(e); if (e.s.lamp) this.unlight(e); } } this.dirty(kind); }
+  // Puts every placed thing back where it was built, for a fresh copy of the world.
+  renew() { for (const b of [...this.bodies]) this.drop(b); this.flats = []; for (const P of Object.values(this.packs)) { P.n = 0; for (const m of P.meshes || []) m.count = 0; } for (const k of this.kinds.values()) { for (const e of k.loose) { const it = e.o; if (!it.dead && !it.moved && !e.flat && !e.seen && e.gy === undefined) continue; const m = it.matrix; for (const q in it) delete it[q]; Object.assign(it, e.was, { matrix: m, set: false }); e.flat = 0; e.body = null; e.seen = e.cargo = e.gy = undefined; e.hurt = 0; this.leave(e); this.enter(e); } this.dirty(k); } const L = this.g.lamps(); for (const l of this.dark || []) if (!L.includes(l)) L.push(l); this.dark = []; }
   resume() { for (const k of this.kinds.values()) this.restore(k); }
   note(e) { if (!e.kind) return; const l = this.saved[e.kind.name] ||= {}, it = e.o; l[e.i] = it.dead ? 0 : (it.matrix.decompose(t1, dq, sc), [t1.x, t1.y, t1.z, dq.x, dq.y, dq.z, dq.w].map(v => +v.toFixed(3))); }
   addProp(name, p, extra) { const s = PROPS[name]; if (!s) return; const b = new THREE.Box3(), o = p.o, q = o.quaternion.clone(), at = o.position.clone(); o.quaternion.identity(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); b.setFromObject(o); o.quaternion.copy(q); o.position.copy(at); const c = b.getCenter(new V3()), h = b.getSize(new V3()).multiplyScalar(.5); const e = { o: p, n: name, prop: 1, home: [p.x, p.z, at.clone(), q], s: { mode: 'body', ...s, ...extra, half: [max(h.x, .03), max(h.y, .03), max(h.z, .03)], mid: c } }; this.enter(e); this.props.push(e); return e; }
@@ -34,14 +36,14 @@ export class Loose {
   // a mission starts with its cones and stakes standing again
   reset() { for (const e of this.props) { const p = e.o; if (e.body) this.drop(e.body); if (p.loose) { p.loose = false; [p.x, p.z] = e.home; p.o.position.copy(e.home[2]); p.o.quaternion.copy(e.home[3]); p.vy = 0; this.enter(e); } } this.was.clear(); }
   dirty(k) { if (k) k.dirty = true; }
-  unlight(e) { const L = this.g.lamps(), i = L.findIndex(l => l.id === e.i); if (i >= 0) L.splice(i, 1); }
+  unlight(e) { const L = this.g.lamps(), i = L.findIndex(l => l.id === e.i); if (i >= 0) (this.dark ||= []).push(...L.splice(i, 1)); }
 
   /* ---- what moves things: machines, traffic and the bucket */
   movers(dt) {
     const B = this.boxes = [], P = this.g.player(), add = (v, a, b, top, heavy, i, lo = -9) => { const w = this.was.get(v), far = !w || hypot(v.x - w[0], v.z - w[1]) > 2.5, dy = far ? 0 : atan2(sin(v.yaw - w[2]), cos(v.yaw - w[2])); this.was.set(v, [v.x, v.z, v.yaw]); B.push({ v, i, a, b, lo, top, heavy, x: v.x, y: v.y, z: v.z, c: cos(v.yaw), s: sin(v.yaw), vx: far ? 0 : (v.x - w[0]) / dt, vz: far ? 0 : (v.z - w[1]) / dt, w: dy / dt, R: hypot(a, b) }); };
-    this.g.fleet().forEach((v, i) => { if (v.unlocked !== false && (i < 5 || this.g.free())) add(v, ...SIZE[i], HEAVY[i], i); });
+    this.g.fleet().forEach((v, i) => { if (v.unlocked !== false) add(v, ...SIZE[i], HEAVY[i], i); });
     // the excavator's upper body swings on its own
-    const M = this.g.M, H = this.house ||= {}, hy = M.yaw + M.swing; H.x = M.x - cos(hy) * .65; H.z = M.z + sin(hy) * .65; H.y = M.y; H.yaw = hy; add(H, 2.2, 1.35, 3, 1, 8, 1.1);
+    const M = this.g.M, H = this.house ||= {}, hy = M.yaw + M.swing; H.x = M.x - cos(hy) * .65; H.z = M.z + sin(hy) * .65; H.y = M.y; H.yaw = hy; if (M.unlocked !== false) add(H, 2.2, 1.35, 3, 1, 8, 1.1); for (const e of this.g.extra()) add(...e);
     if (this.g.free()) for (const c of this.g.traffic()) if (abs(c.x - P.x) + abs(c.z - P.z) < 70) add(c, c.len / 2, 1.15, 2.4, 0, 9);
     for (const o of B) o.go = hypot(o.vx, o.vz) + abs(o.w) * 2;
   }
@@ -68,7 +70,7 @@ export class Loose {
   make(half, p, q, v, s) {
     const [a, b, c] = half, P = []; if (s.round) for (const [x, y, z] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], ...[-1, 1].flatMap(i => [-1, 1].map(j => [.577, .577 * i, .577 * j]))]) P.push(new V3(x * a, y * b, z * c), new V3(-x * a, -y * b, -z * c)); else if (s.tube) for (const x of [-a, a]) for (let i = 0; i < 8; i++) P.push(new V3(x, b * cos(i * .7854), c * sin(i * .7854))); else for (const x of [-a, a]) for (const y of [-b, b]) for (const z of [-c, c]) P.push(new V3(x, y, z));
     const L = a >= b && a >= c ? 'x' : b >= c ? 'y' : 'z', ax = [-.85, -.7, -.5, -.25, 0, .25, .5, .85].map(k => { const o = new V3(); o[L] = k * max(a, b, c); return o; }), I = new V3(3 / (b * b + c * c), 3 / (a * a + c * c), 3 / (a * a + b * b)), lim = 3 / (.05 * .05 + .12 * .12); I.set(min(I.x, lim), min(I.y, lim), min(I.z, lim));
-    const o = { half, long: max(a, b, c), thick: [a, b, c].sort((i, j) => i - j)[1], pts: P, ax, I, p, q, v, w: new V3(), s, still: 0, R: hypot(a, b, c) }; if (this.bodies.length >= MAX) { const i = this.bodies.findIndex(q => !q.held && !q.hand); if (i >= 0) this.rest(this.bodies[i]); } this.bodies.push(o); return o;
+    const o = { half, long: max(a, b, c), thick: [a, b, c].sort((i, j) => i - j)[1], pts: P, ax, I, p, q, v, w: new V3(), s, still: 0, R: hypot(a, b, c) }; if (this.bodies.length >= this.max) { let i = -1, m = -9; this.bodies.forEach((q, k) => { if (!q.held && !q.hand && q.still - q.v.length() > m) { m = q.still - q.v.length(); i = k; } }); if (i >= 0) this.rest(this.bodies[i]); } this.bodies.push(o); return o;
   }
   wake(e) {
     if (e.body) return e.body; const it = e.o; let pos, q, k = one; if (e.prop) { pos = it.o.position.clone(); q = it.o.quaternion.clone(); it.loose = true; } else { if (!it.set) e.kind.place(it, this.h); it.matrix.decompose(pos = new V3(), q = new THREE.Quaternion(), k = new V3()); }
@@ -114,13 +116,19 @@ export class Loose {
     // machines shove; low things end up under tracks and wheels
     for (const o of this.boxes) { if (hypot(p.x - o.x, p.z - o.z) > o.R + b.R) continue; if (b.bed && o.v === T) continue; for (const l of [b.pts, b.ax]) for (const q of l) { r.copy(q).applyQuaternion(b.q); const dx = p.x + r.x - o.x, dz = p.z + r.z - o.z, y = p.y + r.y - o.y, lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c, px = o.a - abs(lx), pz = o.b - abs(lz); if (px <= 0 || pz <= 0 || y > o.top || y < o.lo || y < .32 && b.thick < .3) continue; let d; if (o.top - y < min(px, pz)) { d = o.top - y; n.set(0, 1, 0); } else if (px < pz) { d = px; n.set(o.c * sign(lx), 0, -o.s * sign(lx)); } else { d = pz; n.set(o.s * sign(lz), 0, o.c * sign(lz)); } vs.set(o.vx - o.w * dz, 0, o.vz + o.w * dx); if (this.push(b, r, n, d, vs, .4) > 0) { b.still = 0; p.addScaledVector(n, min(d * .2, .05)); } } }
     // bucket: the shell pushes, the mouth lets things in
-    if (M.mid && p.distanceTo(t1.set(...M.mid)) < 1.1 + b.R) { const v = M.tipV || [0, 0, 0]; vs.set(...v); if (vs.length() > 9) vs.set(0, 0, 0); for (const l of [b.pts, b.ax]) for (const q of l) { r.copy(q).applyQuaternion(b.q); const w = t4.copy(p).add(r).applyMatrix4(this.inv), deep = abs(w.z) < .78 && w.x > .05 && w.x < 1.62 && w.y > -.1 && w.y < .95; if (!deep) continue; b.still = 0; n.set(0, w.y > .62 ? 1 : -1, 0).transformDirection(this.buk); if (w.y < .35 && w.y > -.1) continue; if (this.push(b, r, n, .12, vs, .5) > 0) b.still = 0; } }
+    if (M.mid && M.tool.w && p.distanceTo(t1.set(...M.mid)) < 1.1 + b.R) { const v = M.tipV || [0, 0, 0]; vs.set(...v); if (vs.length() > 9) vs.set(0, 0, 0); for (const l of [b.pts, b.ax]) for (const q of l) { r.copy(q).applyQuaternion(b.q); const w = t4.copy(p).add(r).applyMatrix4(this.inv), deep = abs(w.z) < M.tool.e + .06 && w.x > .05 && w.x < 1.62 && w.y > -.1 && w.y < .95; if (!deep) continue; b.still = 0; n.set(0, w.y > .62 ? 1 : -1, 0).transformDirection(this.buk); if (w.y < .35 && w.y > -.1) continue; if (this.push(b, r, n, .12, vs, .5) > 0) b.still = 0; } }
     const k = Math.exp(-dt * (b.s.round ? .9 : 1.4)); b.w.multiplyScalar(k); const s = b.w.length(); if (s > 9) b.w.multiplyScalar(9 / s); if (b.v.length() > 16) b.v.setLength(16);
   }
   // Small things that lie in the bucket's mouth travel with it until it tips over.
   hold(b) {
     if (b.hand) return true; // carried by the player, who moves it
-    const M = this.g.M; if (b.held) { if (M.cap < .16) { const v = M.tipV || [0, 0, 0]; b.held = null; b.v.set(v[0] * .6, min(0, v[1]), v[2] * .6); b.w.set(0, 0, 0); b.still = -.5; return false; } b.held.p.lerp(t1.set(.82, max(.12, .5 - b.thick * .5), cl(b.held.p.z, -.3, .3)), .08); b.p.copy(b.held.p).applyMatrix4(this.buk); b.q.copy(this.bukQ).multiply(b.held.q); return true; }
+    const M = this.g.M; if (M.toolName === 'breaker') { b.held = null; return false; }
+    if (M.toolName === 'grab') { // the jaws close around one thing of up to about a cubic metre
+      if (b.held && !M.grip) { const v = M.tipV || [0, 0, 0]; b.held = null; b.v.set(v[0] * .6, min(0, v[1]), v[2] * .6); b.w.set(0, 0, 0); b.still = -.5; return false; }
+      if (!b.held) { if (!M.grip || b.thick > .85 || this.bodies.some(o => o.held)) return false; const l = t1.copy(b.p).applyMatrix4(this.inv); if (abs(l.z) > .45 + b.thick * .5 || l.x < .5 || l.x > 1.9 + b.thick * .5 || abs(l.y - .25) > .5 + b.thick * .5) return false; b.held = { p: l.clone(), q: this.bukQ.clone().conjugate().multiply(b.q) }; this.g.sound.hit(.3, 120); }
+      b.held.p.lerp(t1.set(1.2 + b.thick * .3, .25, 0), .12); b.p.copy(b.held.p).applyMatrix4(this.buk); b.q.copy(this.bukQ).multiply(b.held.q); b.still = 0; return true;
+    }
+    if (b.held) { if (M.cap < .16) { const v = M.tipV || [0, 0, 0]; b.held = null; b.v.set(v[0] * .6, min(0, v[1]), v[2] * .6); b.w.set(0, 0, 0); b.still = -.5; return false; } b.held.p.lerp(t1.set(.82, max(.12, .5 - b.thick * .5), cl(b.held.p.z, -.3, .3)), .08); b.p.copy(b.held.p).applyMatrix4(this.buk); b.q.copy(this.bukQ).multiply(b.held.q); return true; }
     if (M.cap < .34 || b.thick > .62 || b.long > 2.1 || this.bodies.filter(o => o.held).length > 3) return false; const l = t1.copy(b.p).applyMatrix4(this.inv); if (abs(l.z) > .75 || l.x < .1 || l.x > 1.6 || l.y < -.45 || l.y > .8) return false; b.held = { p: l.clone(), q: this.bukQ.clone().conjugate().multiply(b.q) }; b.still = 0; return true;
   }
 

@@ -1,19 +1,21 @@
 import { Sim } from './sim.js';
 import { N, ORG } from './terrain.js';
 import { FRESH, CELLS } from './chunk.js';
-let sim, acc = 0, gen, moving = null, left = [], tick = 0, late = []; const pool = [];
+let sim, acc = 0, gen, moving = null, left = [], tick = 0, late = [], forms = []; const pool = [];
 const mk = () => ({ T0: new Float32Array(N * N * 4), T1: new Float32Array(N * N * 4), T2: new Uint8Array(N * N * 4) });
 function arrived({ data: g }) {
   if (g.epoch !== sim.epoch || !moving) return;
   const fresh = new Map(g.list.map(([I, J], n) => [I + ',' + J, { out: g.out, off: n * FRESH.length * CELLS }]));
-  left.push(...sim.move(g.org[0], g.org[1], fresh)); moving = null; late = late.filter(d => !(sim.near(d[0], d[1], 1) && sim.deposit(d[0], d[1], d[2]))); // tipped out while the player was elsewhere
+  left.push(...sim.move(g.org[0], g.org[1], fresh)); moving = null; form(); late = late.filter(d => !(sim.near(d[0], d[1], 1) && sim.deposit(d[0], d[1], d[2]))); // tipped out while the player was elsewhere
 }
+const form = () => { forms = forms.filter(o => !(sim.near(o.x, o.z, Math.hypot(o.a, o.b) + 4) && (sim.shape(o), true))); };
 onmessage = ({ data: m }) => {
   if (m.type === 'port') { gen = m.port; gen.onmessage = arrived; return; }
   if (m.type === 'move') { if (moving || !sim) return; moving = m.org; const list = sim.need(...m.org); if (!list.length || !gen) arrived({ data: { epoch: sim.epoch, org: m.org, list: [], out: null } }); else gen.postMessage({ org: m.org, epoch: sim.epoch, list }); return; }
   if (m.type === 'dump') { postMessage({ dump: sim.dump(), id: m.id }); return; }
   if (m.type === 'job') { sim.job = m.job; return; }
-  if (m.type === 'reset') { late = []; sim ? sim.reset(m.opts) : sim = new Sim(m.opts); acc = 0; moving = null; left = m.save ? sim.restore(m.save) : []; if (!pool.length) pool.push(mk()); send({ reset: m.id }, true); return; }
+  if (m.type === 'shape') { forms.push(...m.list); form(); return; }
+  if (m.type === 'reset') { late = []; forms = []; sim ? sim.reset(m.opts) : sim = new Sim(m.opts); acc = 0; moving = null; left = m.save ? sim.restore(m.save) : []; if (!pool.length) pool.push(mk()); send({ reset: m.id }, true); return; }
   if (m.buf) pool.push(m.buf);
   if (m.type !== 'step') return;
   const t0 = performance.now(), out = { got: 0, shoved: 0, firm: 0 }; let water = 0;

@@ -40,7 +40,7 @@ function board(name, sub) {
 
 export class Open {
   constructor(g) {
-    this.g = g; this.state = { coins: 150, done: {}, owned: [], hauls: 0, story: 0, land: [], found: {}, ...g.store.get('open', {}) }; this.job = null; this.ticks = 0; this.map = null; this.sel = null;
+    this.g = g; this.state = { coins: 150, done: {}, owned: [], hauls: 0, story: 0, land: [], found: {}, tasks: {}, tools: [], ...g.store.get('open', {}) }; { const n = Object.keys(g.store.get('done', {})).length; if (n) { for (const i of [2, 3, 4]) if (n >= i - 1 && !this.state.owned.includes(i)) this.state.owned.push(i); g.store.set('open', this.state); g.store.set('done', {}); } } this.job = null; this.ticks = 0; this.map = null; this.sel = null;
     const beam = this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 40, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { time: U.time }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float time;void main(){float a=pow(1.-u.y,2.2)*.42*(.8+.2*sin(time*2.5-u.y*9.));gl_FragColor=vec4(vec3(1.5,.62,.08),a);}' })); beam.layers.set(1); beam.renderOrder = 5; beam.visible = false; g.scene.add(beam);
     this.signs = []; this.tab = 'jobs'; $('#mapTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { this.tab = b.dataset.tab; this.sel = null; this.fill(); this.pick(-1); } }); $('#storyGo').onclick = () => { const f = this.then; this.hush(); f?.(); }; $('#storyLater').onclick = () => this.hush();
     $('#mapList').addEventListener('click', e => { const b = e.target.closest('button'); if (b) this.pick(+b.dataset.i); }); $('#bigmap').addEventListener('click', e => { const r = e.target.getBoundingClientRect(), w = Math.min(r.width, r.height), x = (e.clientX - r.left - r.width / 2) / w * FS, z = (e.clientY - r.top - r.height / 2) / w * FS; let b = 45, n = -1; this.items().forEach((q, i) => { const d = Math.hypot(q.x - x, q.z - z); if (d < b) { b = d; n = i; } }); if (n >= 0) { const q = this.items()[n]; this.tab = q.job ? 'jobs' : q.land ? 'land' : 'places'; this.fill(); this.pick(n); } });
@@ -143,7 +143,9 @@ export class Open {
   buy(i, cost, name) { const s = this.state, p = cost || PRICE[i]; if (s.coins < p) { this.g.toast(tr('You need {0}. Finish contracts to earn it', rs(p))); return false; } s.coins -= p; s.owned.push(name || i); this.save(); return true; }
   /* ------------------------------------------------------------------ save */
   save(ground) { if (!this.on || !this.live) return; const g = this.g, s = this.state; s.hour = g.sky.hour; s.at = g.fleet().map(v => [+v.x.toFixed(2), +v.z.toFixed(2), +v.yaw.toFixed(3), +(v.fuel ?? 1).toFixed(3)]); s.act = g.seat(); s.me = g.walker(); s.job = this.job?.id || null; s.finds = g.finds.save(); g.store.set('open', s); if (ground) g.worker.postMessage({ type: 'dump', id: 1 }); }
-  dumped(list) { idb('readwrite', o => o.put(list, 'edits')).catch(e => console.warn('save', e)); }
+  dumped(list) { idb('readwrite', o => o.put(list, 'edits')).catch(e => console.warn('save', e)).then(() => { this.saved?.(); this.saved = null; }); }
+  // Saves and waits until the ground is really stored, so that it can be read again at once.
+  flush() { return new Promise(ok => { this.saved = ok; this.save(true); setTimeout(ok, 4000); }); }
   edits() { return idb('readonly', o => o.get('edits')).catch(() => null); }
   async wipe() { this.live = false; this.g.store.set('open', {}); await idb('readwrite', o => o.delete('edits')).catch(() => 0); location.reload(); }
   // Puts the player back where the last session ended.

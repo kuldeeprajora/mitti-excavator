@@ -17,6 +17,8 @@ export const BOARD = [
   { name: 'Wheel loader', at: [-.68, -2.0], rungs: [[-.8, .52, -1.2], [-.56, .98, -1.08]], grab: [[-1.3, 2.1, -.88], [-.3, 2.1, -.88]], seat: [-.98, 2.08, 0], hands: [[-.36, 2.26, .17], [-.36, 2.26, -.17]], door: 1.5 },
   { name: 'Road roller', at: [0, -1.75], rungs: [[-.12, .52, -1.1], [.12, .96, -1.0]], grab: [[-.62, 2.1, -.9], [.6, 2.1, -.9]], seat: [-.3, 2.08, 0], hands: [[.1, 2.34, .16], [.1, 2.34, -.16]] },
   { name: 'Pickup', at: [.34, -1.62], rungs: [], grab: [[-.02, 1.30, -.90], [.72, 1.12, -.98]], seat: [-.04, .72, -.37], hands: [[.40, 1.24, -.21], [.40, 1.24, -.53]], door: -1.15 },
+  { name: 'Crane', at: [4.2, -2.2], rungs: [[4.1, .5, -1.4], [4.35, .95, -1.25]], grab: [[3.75, 1.9, -1.2], [4.8, 1.9, -1.2]], seat: [4.1, 1.25, -.55], hands: [[4.55, 1.55, -.35], [4.55, 1.55, -.75]] },
+  { name: 'Cement mixer', at: [3.75, -2.25], rungs: [[3.65, .5, -1.45], [3.85, .95, -1.35], [3.7, 1.3, -1.2]], grab: [[3.2, 2.2, -1.28], [4.4, 2.2, -1.28]], seat: [3.5, 1.62, -.5], hands: [[3.98, 1.95, -.33], [3.98, 1.95, -.67]], door: 1.2 },
 ];
 const a1 = new V3(), a2 = new V3(), a3 = new V3(), a4 = new V3(), a5 = new V3(), a6 = new V3(), q1 = new Q4(), q2 = new Q4(), q3 = new Q4(), q4 = new Q4();
 
@@ -55,10 +57,11 @@ export class Human {
   /* ---- everything solid near a point: boxes (with a heading) and round things, each with a bottom and a top */
   solids(x, z, out = []) {
     const g = this.g, box = (px, pz, c, s, a, b, top, o) => { if (abs(px - x) < 14 && abs(pz - z) < 14 || a > 5) out.push({ x: px, z: pz, c, s, a, b, top, ...o }); }, round = (px, pz, r, top, o) => out.push({ x: px, z: pz, r, top, ...o });
-    g.fleet().forEach((v, i) => { if (v.unlocked === false || i > 4 && !g.free()) return; if (hypot(v.x - x, v.z - z) > 9) return; const [a, b] = SIZE[i]; box(v.x, v.z, cos(v.yaw), sin(v.yaw), a, b, v.y + 3, { v: i }); });
-    const M = g.M, hy = M.yaw + M.swing; if (hypot(M.x - x, M.z - z) < 14) { box(M.x - cos(hy) * .65, M.z + sin(hy) * .65, cos(hy), sin(hy), 2.2, 1.35, M.y + 3, { low: M.y + 1.05, v: 0 }); if (M.mid) round(M.mid[0], M.mid[2], .75, M.mid[1] + .8, { low: M.mid[1] - .8 }); }
+    g.fleet().forEach((v, i) => { if (v.unlocked === false ) return; if (hypot(v.x - x, v.z - z) > 11) return; const [a, b] = SIZE[i]; box(v.x, v.z, cos(v.yaw), sin(v.yaw), a, b, v.y + 3, { v: i }); });
+    const M = g.M, hy = M.yaw + M.swing; if (M.unlocked !== false && hypot(M.x - x, M.z - z) < 14) { box(M.x - cos(hy) * .65, M.z + sin(hy) * .65, cos(hy), sin(hy), 2.2, 1.35, M.y + 3, { low: M.y + 1.05, v: 0 }); if (M.mid) round(M.mid[0], M.mid[2], .75, M.mid[1] + .8, { low: M.mid[1] - .8 }); }
     box(-32.6, 5, 1, 0, 1.3, 3.1, this.y + 3);
     if (!g.free()) { g.loose.each(x, z, 4, e => this.loosely(e, round, box)); return out; }
+    g.solids?.(out);
     for (const o of g.places()?.near(x, z) || []) box(o.x, o.z, o.c, o.s, o.a, o.b, o.top);
     g.loose.each(x, z, 4, e => this.loosely(e, round, box)); for (const b of g.loose.bodies) if (b.e && !b.hand && !b.held && b.thick > .2 && hypot(b.p.x - x, b.p.z - z) < 4) round(b.p.x, b.p.z, b.thick, b.p.y + b.thick, { body: b });
     g.trees.near(x, z, t => { if (!t.fall && !t.dead && t.s > .35) round(t.x, t.z, .17 * t.s, 99); });
@@ -126,7 +129,7 @@ export class Human {
 
   /* ---- getting in and out */
   // The machine whose side is closest, if it is close enough to walk up to.
-  nearest() { let best = 2.6, n = -1; this.g.fleet().forEach((v, i) => { if (v.unlocked === false || i === 5 && !this.g.free()) return; const dx = this.x - v.x, dz = this.z - v.z, c = cos(v.yaw), s = sin(v.yaw), [a, b] = SIZE[i], d = hypot(max(0, abs(dx * c - dz * s) - a), max(0, abs(dx * s + dz * c) - b)); if (d < best) { best = d; n = i; } }); return n; }
+  nearest() { let best = 2.6, n = -1; this.g.fleet().forEach((v, i) => { if (v.unlocked === false ) return; const dx = this.x - v.x, dz = this.z - v.z, c = cos(v.yaw), s = sin(v.yaw), [a, b] = SIZE[i], d = hypot(max(0, abs(dx * c - dz * s) - a), max(0, abs(dx * s + dz * c) - b)); if (d < best) { best = d; n = i; } }); return n; }
   enter(i) {
     const B = BOARD[i], v = this.g.fleet()[i]; if (this.act || abs(v.speed || 0) > .3) return; if (this.item) this.put();
     const door = this.world(i, B.at[0], 0, B.at[1]), y = this.ground(door.x, door.z); if (!this.free(door.x, door.z, v.y, i)) { this.g.toast('The door is blocked'); return; }

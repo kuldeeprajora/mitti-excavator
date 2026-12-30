@@ -1,7 +1,7 @@
 // Coupled soil + shallow-water simulation on a height grid.
 // Water : shallow-water equations on a staggered grid (velocity on cell faces, volume conserving upwind fluxes).
 // Soil  : firm layer + loose layer, slope failure at the angle of repose, hydraulic erosion, transport and settling.
-import { N, DX, HALF, ORG, baseHeight, looseHeight, padCut, disturbed, noise, fbm, LAKE, GAP, POND, PAD, DRAIN } from './terrain.js';
+import { N, DX, HALF, ORG, baseHeight, looseHeight, padCut, disturbed, noise, fbm, ss, LAKE, GAP, POND, PAD, DRAIN } from './terrain.js';
 import { makeChunk, FRESH, CELLS } from './chunk.js';
 import { lines, LAKE2, WL } from './land.js';
 const G = 9.81, A = DX * DX, T = 16, NT = N / T, EPS = 1e-3;
@@ -261,9 +261,21 @@ export class Sim {
     const lk = this.idx(LAKE.x, LAKE.z), pk = this.idx(8, 16);
     return { flow: this.flow, pond: pv, grade: pt / pn, gradeErr: bad / pn, lake: H[lk] + W[lk], pit: H[pk] + W[pk], job: this.measure() };
   }
+  // Changes the ground at the start of a mission: a heap of soil, a levelled place, a pit or a mud hole.
+  shape(o) {
+    const c = Math.cos(o.r || 0), s = Math.sin(o.r || 0), R = Math.hypot(o.a, o.b) + (o.k === 'flat' ? 3 : 1), { B, S, H, W } = this;
+    for (let z = o.z - R; z < o.z + R; z += DX) for (let x = o.x - R; x < o.x + R; x += DX) {
+      const u = (x - o.x) * c - (z - o.z) * s, v = (x - o.x) * s + (z - o.z) * c, k = this.idx(x, z), q = Math.hypot(u / o.a, v / o.b), out = Math.max(Math.abs(u) - o.a, Math.abs(v) - o.b);
+      if (o.k === 'heap') { if (q >= 1) continue; const h = o.h * (1 - q * q) ** 1.5 * (.75 + .5 * noise(x * .9, z * .9)) + (q < .9 ? .05 * noise(x * 4, z * 4) : 0); S[k] += h; H[k] += h; this.comp[k] = 0; }
+      else if (o.k === 'mud') { if (q >= 1.1) continue; const d = o.h * ss(1.1, .55, q) * (.8 + .4 * noise(x * 1.1, z * 1.1)); B[k] -= d; H[k] = B[k] + S[k]; if (q < .8) { W[k] = Math.max(0, d - o.h * .72); } this.wet[k] = 1; }
+      else { if (o.k === 'cut' ? out > 0 : out > 3) continue; const w = o.k === 'cut' ? 1 : ss(3, 0, out), y = H[k] + (o.y - H[k]) * w; S[k] = 0; B[k] = H[k] = y; if (o.k === 'flat') this.comp[k] = Math.max(this.comp[k], .5 * w); }
+      this.dist[k] = 1; this.wake(k);
+    }
+  }
   // Progress of the open-world contract: share of cells at (or below) the wanted height, or the water collected.
   measure() {
     const j = this.job; if (!j || !this.near(j.x0, j.z0, 0) || !this.near(j.x1, j.z1, 0)) return null; let n = 0, ok = 0, v = 0;
+    if (j.kind === 'clear') { if (!j.cells) { j.cells = []; for (let z = j.z0; z < j.z1; z += DX) for (let x = j.x0; x < j.x1; x += DX) { const l = lines(x, z); if (l.road < l.half - .1) j.cells.push([x, z]); } j.max = 0; } for (const [x, z] of j.cells) v += Math.max(0, this.S[this.idx(x, z)] - .05) * A; j.max = Math.max(j.max, v); return j.max > 3 ? { id: j.id, v: 1 - v / j.max } : null; }
     for (let z = j.z0 + .1; z < j.z1; z += DX) for (let x = j.x0 + .1; x < j.x1; x += DX) { const k = this.idx(x, z), d = this.H[k] - j.y; n++; v += this.W[k] * A; if (j.kind === 'dig' ? d < .14 : j.kind === 'pave' ? Math.abs(d) < .3 && this.comp[k] > .75 : Math.abs(d) < .17) ok++; }
     return { id: j.id, v: j.kind === 'water' ? v : ok / n };
   }

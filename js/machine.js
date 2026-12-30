@@ -14,6 +14,12 @@ const area = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[
 const clip = (p, ux, uy, c) => { const o = [], cut = []; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], da = a[0] * ux + a[1] * uy - c, db = b[0] * ux + b[1] * uy - c; if (da <= 0) o.push(a); if ((da < 0) !== (db < 0)) { const t = da / (da - db), q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; o.push(q); cut.push(q); } } return { poly: o, cut }; };
 
 const DIRT = { paint: .42, worn: .5, steel: .45, dark: .35, track: .85, trim: .06, shell: .34, grey: .08, concrete: 0 };
+// What can hang on the arm. w: width, e: half length of the cutting edge, s: how far out the sides are felt.
+// tip: the working point. A breaker and a grab carry no soil.
+export const TOOLS = {
+  std: { w: BW, e: .72, s: .68, tip: [1.66, -.02], shell: SHELL }, narrow: { w: .72, e: .36, s: .33, tip: [1.66, -.02], shell: SHELL },
+  breaker: { w: 0, e: .05, s: 0, tip: [2.2, .25], shell: [[.3, .25], [.8, .25], [1.4, .25], [2.0, .25]] }, grab: { w: 0, e: .3, s: .3, tip: [1.62, .25], shell: [[.3, .25], [.75, .25], [1.2, .25]] },
+};
 export function dressMaterials(root, tx) {
   const done = {};
   root.traverse(o => { if (!o.isMesh) return; const s = o.material, n = s.name; o.castShadow = o.receiveShadow = true;
@@ -59,7 +65,7 @@ function coatBucket(bucket, wet) {
 
 export class Machine {
   coat(bucket) { coatBucket(bucket, this.film); }
-  constructor(scene, parts, tx) {
+  constructor(scene, parts, tx) { this.tool = TOOLS.std; this.toolName = 'std'; this.grip = false;
     this.film = coatBucket(parts.bucket); this.parts = parts; const g = () => new THREE.Group(); this.root = g(); this.root.rotation.order = 'YZX'; scene.add(this.root); this.house = g(); this.root.add(parts.under, this.house);
     this.house.add(parts.house, parts.cab, parts.interior, parts.boom); this.boomG = parts.boom; this.boomG.position.set(...FOOT, 0); this.stickG = parts.stick; this.boomG.add(this.stickG); this.stickG.position.set(LB, 0, 0); this.bucketG = parts.bucket; this.stickG.add(this.bucketG); this.bucketG.position.set(LS, 0, 0);
     this.stickG.add(parts.rocker, parts.plink); parts.rocker.position.set(2.45, .02, 0);
@@ -88,9 +94,12 @@ export class Machine {
     if (ch !== 2 && Math.abs(x - BRIDGE.x) < BRIDGE.half && Math.abs(z - BRIDGE.z) < BRIDGE.wide) { if (ch === 0) return BRIDGE.y; if (ch === 3) return 0; }
     if (Math.abs(x - ORG.x) > HALF - .3 || Math.abs(z - ORG.z) > HALF - .3) { if (ch === 2) return 0; const g = FAR.h(x, z); if (!ch) return g; const w = farWater(x, z, g); return ch === 3 ? w : w > 0 ? g + w : g - .25; }
     const gx = cl((x - ORG.x + HALF) / DX - .5, 0, N - 1.01), gz = cl((z - ORG.z + HALF) / DX - .5, 0, N - 1.01), i = gx | 0, j = gz | 0, a = gx - i, b = gz - j, k = (j * N + i) * 4 + ch, s = N * 4; return (T[k] * (1 - a) + T[k + 4] * a) * (1 - b) + (T[k + s] * (1 - a) + T[k + s + 4] * a) * b; }
-  pen(boom, stick, bucket, swing) { const f = this.plane(boom, stick, bucket), M = this.houseMatrix(swing), v = this.v, ob = this.obst; let m = -9; const t = (p, z, s = 1) => { v.set(p[0], p[1], z).applyMatrix4(M); m = max(m, this.h(v.x, v.z) - s * this.h(v.x, v.z, 2) - v.y); if (ob) m = max(m, ob(v.x, v.y, v.z)); }; for (const s of SHELL) for (const z of [-.68, 0, .68]) t(f.at(...s), z); t(f.q, 0); t([f.p[0], f.p[1]], 0); return m; }
+  pen(boom, stick, bucket, swing) { const f = this.plane(boom, stick, bucket), M = this.houseMatrix(swing), v = this.v, ob = this.obst; let m = -9; const t = (p, z, s = 1) => { v.set(p[0], p[1], z).applyMatrix4(M); m = max(m, this.h(v.x, v.z) - s * this.h(v.x, v.z, 2) - v.y); if (ob) m = max(m, ob(v.x, v.y, v.z)); }; const K = this.tool; for (const s of K.shell) for (const z of K.s ? [-K.s, 0, K.s] : [0]) t(f.at(...s), z); t(f.q, 0); t([f.p[0], f.p[1]], 0); return m; }
   capacity(ux, uy) { let m = 0; for (const t of [-.5, -.25, 0, .25, .5]) m = max(m, this.level(...rot(t, ux, uy))); return m; }
-  level(ux, uy) { const lip = min(PROF[0][0] * ux + PROF[0][1] * uy, PROF[8][0] * ux + PROF[8][1] * uy), a = area(clip(PROF, ux, uy, lip).poly) * BW, up = max(0, -uy); return min(VMAX, a + .42 * up * up); }
+  level(ux, uy) { const lip = min(PROF[0][0] * ux + PROF[0][1] * uy, PROF[8][0] * ux + PROF[8][1] * uy), a = area(clip(PROF, ux, uy, lip).poly) * this.tool.w, up = max(0, -uy); return min(this.vmax, a + .42 * up * up * this.tool.w / BW); }
+  get vmax() { return VMAX * this.tool.w / BW; }
+  // the most the bucket takes in while digging
+  get room() { return this.tool.w ? 1.34 * this.tool.w / BW - this.load : 0; }
   update(dt, inp, fx) {
     this.warm += dt; const w = this.w; // ---- hydraulics
     const ed = this.edge, wantDig = this.cutDepth || 0, up = this.pro ? 1.3 : 1, slow = up / (1 + wantDig * (this.pro ? 1.2 : 1.7) + (this.digRate = (this.digRate || 0) * Math.exp(-dt * 4)) * .55), heavy = 1 - .16 * (this.load / VMAX);
@@ -124,19 +133,19 @@ export class Machine {
     const sub = 3, h = dt / sub; for (let i = 0; i < sub; i++) { this.vy += ((ty - this.y) * 130 - this.vy * 17) * h; this.vp += ((tp - this.pitch) * 95 - this.vp * 7) * h; this.vr += ((tr - this.roll) * 95 - this.vr * 7) * h; this.y += this.vy * h; this.pitch += this.vp * h; this.roll += this.vr * h; }
     this.vp += -kb * .10 + (this.collided ? .02 : 0); this.vr += kick * .05; if (this.warm < .5) { this.y = ty; this.pitch = tp; this.roll = tr; this.vy = this.vp = this.vr = 0; }
     // ---- cutting edge
-    const M = this.houseMatrix(), f = this.plane(), W = (p, z) => { const v = new THREE.Vector3(p[0], p[1], z).applyMatrix4(M); return [v.x, v.y, v.z]; }, e = { a: W(f.at(1.66, -.02), -.72), b: W(f.at(1.66, -.02), .72) }, o = W(f.at(0, 0), 0), ax = W(f.at(1, 0), 0).map((v, i) => v - o[i]), ay = W(f.at(0, 1), 0).map((v, i) => v - o[i]);
+    const M = this.houseMatrix(), f = this.plane(), W = (p, z) => { const v = new THREE.Vector3(p[0], p[1], z).applyMatrix4(M); return [v.x, v.y, v.z]; }, e = { a: W(f.at(...this.tool.tip), -this.tool.e), b: W(f.at(...this.tool.tip), this.tool.e) }, o = W(f.at(0, 0), 0), ax = W(f.at(1, 0), 0).map((v, i) => v - o[i]), ay = W(f.at(0, 1), 0).map((v, i) => v - o[i]);
     this.tip = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2, (e.a[2] + e.b[2]) / 2]; this.mid = W(f.at(.8, .3), 0); this.up = [ax[1], ay[1]]; const L = hypot(...this.up) || 1; const ux = this.up[0] / L, uy = this.up[1] / L;
     this.cap = this.capacity(ux, uy); let dep = 0, sol = 0; for (const p of [e.a, this.tip, e.b]) { dep += max(0, this.h(p[0], p[2]) - p[1]) / 3; sol += this.h(p[0], p[2], 2) < .05 ? 1 / 3 : 0; }
     const v = ed ? [0, 1, 2].map(i => ((e.a[i] + e.b[i]) - (ed.a[i] + ed.b[i])) / 2 / dt) : [0, 0, 0], sp = hypot(...v); this.tipV = v; this.cutDepth = min(1.2, dep) * (.55 + .45 * sol);
-    if (ed && this.warm > .6 && dep > .003 && sp > .02) { const c = -(v[0] * ay[0] + v[1] * ay[1] + v[2] * ay[2]) + .45 * (v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]) > .02, hs = hypot(v[0], v[2]) || 1; this.digs.push({ teeth:true, p: ed, c: e, collect: c, push: [v[0] / hs * .55, v[2] / hs * .55] }); this.digging = min(1, sp * (.4 + dep)); } else this.digging *= .9;
-    this.edge = e; this.shell = []; for (const s of SHELL) for (const z of [-.65, -.33, 0, .33, .65]) this.shell.push(W(f.at(...s), z));
+    if (ed && this.tool.w && this.warm > .6 && dep > .003 && sp > .02) { const c = -(v[0] * ay[0] + v[1] * ay[1] + v[2] * ay[2]) + .45 * (v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]) > .02, hs = hypot(v[0], v[2]) || 1; this.digs.push({ teeth:true, p: ed, c: e, collect: c, push: [v[0] / hs * .55, v[2] / hs * .55] }); this.digging = min(1, sp * (.4 + dep)); } else this.digging *= .9;
+    this.edge = e; this.shell = []; for (const s of this.tool.shell) for (const z of [-1, -.5, 0, .5, 1]) this.shell.push(W(f.at(...s), z * (this.tool.s - .03)));
     // ---- load: spills when the bucket can no longer hold it at this angle
-    const wh = this.h(this.mid[0], this.mid[2], 1), under = this.h(this.mid[0], this.mid[2], 3) > .15 && this.mid[1] < wh; this.scoop = under && this.load + this.wat < this.cap - .05 ? [this.mid[0], this.mid[2], min(.9 * dt, this.cap - this.load - this.wat)] : null;
+    const wh = this.h(this.mid[0], this.mid[2], 1), under = this.h(this.mid[0], this.mid[2], 3) > .15 && this.mid[1] < wh; this.scoop = under && this.tool.w && this.load + this.wat < this.cap - .05 ? [this.mid[0], this.mid[2], min(.9 * dt, this.cap - this.load - this.wat)] : null;
     const immersed = under || (this.h(this.tip[0],this.tip[2],3)>.03 &&
       this.tip[1]<this.h(this.tip[0],this.tip[2],1));
     this.film.x = cl(this.film.x + dt*(min(1,dep*6)*2.8 - (immersed ? 1.5 : .008)),0,1);
     this.film.y = immersed ? 1 : this.film.y*Math.exp(-dt*.105);
-    this.spilling *= .85; let ex = this.load + this.wat - max(this.cap, dep > .06 ? VMAX : 0); const low = PROF[0][0] * ux + PROF[0][1] * uy < 1.6 * ux ? [.2, -.08] : [1.62, -.02];
+    this.spilling *= .85; let ex = this.load + this.wat - max(this.cap, dep > .06 ? this.vmax : 0); const low = PROF[0][0] * ux + PROF[0][1] * uy < 1.6 * ux ? [.2, -.08] : [1.62, -.02];
     if (this.wat > 0 && !under) { const q = min(this.wat, (max(0, this.load + this.wat - this.level(ux, uy)) * 5 + .035) * dt); this.wat -= q; ex -= q; fx.pour(W(f.at(...low), 0), M, q, v, W(f.at(...low), .7)); }
     // Granular flow builds up over a short interval. Wet soil sticks longer,
     // releases in larger clumps and creates much less airborne dust.
@@ -152,7 +161,7 @@ export class Machine {
       this.spilling = min(1,this.spilling+amount*12);
       const sign = low[0] > 1 ? 1 : -1;
       const velocity = v.map((speed,i)=>cl(speed,-6,6)+ax[i]*sign*Math.sqrt(excess)*.85);
-      fx.spill(W(f.at(...low),-.66),W(f.at(...low),.66),amount,velocity,.0017+.003*wetLoad,wetLoad);
+      fx.spill(W(f.at(...low),.06-this.tool.e),W(f.at(...low),this.tool.e-.06),amount,velocity,.0017+.003*wetLoad,wetLoad);
     }
     if (this.load<=0) this.moisture=0;
     this.strain += ((min(1, pw * .8 + this.digging * .5 + jack * .5)) - this.strain) * min(1, dt * 5); this.hyd += (min(1, pw) - this.hyd) * min(1, dt * 7); this.rpm += (1640 - this.strain * 190 + sin(this.warm * 9) * 4 - this.rpm) * min(1, dt * 2.5); 
@@ -163,7 +172,7 @@ export class Machine {
     if (this.keep == null || !this.tip) return;
     if (abs(inp.boom) > .05 || abs(this.w.boom) > .3 && !this.held) { this.keep = this.tip[1]; this.held = false; return; }
     if (!(abs(inp.stick) > .05 || abs(inp.bucket) > .05)) { this.held = false; return; }
-    const f = this.plane(), t = f.at(1.66, -.02), r = max(1.2, t[0] - FOOT[0]), ds = (t[0] - f.p[0]) / r, db = (t[0] - f.q[0]) / r, err = (this.keep - this.tip[1]) / r;
+    const f = this.plane(), t = f.at(...this.tool.tip), r = max(1.2, t[0] - FOOT[0]), ds = (t[0] - f.p[0]) / r, db = (t[0] - f.q[0]) / r, err = (this.keep - this.tip[1]) / r;
     // When the boom cannot keep up, the arm and bucket slow down instead of leaving the line.
     const need = abs(tgt.stick * ds + tgt.bucket * db), k = min(1, .42 / (need + 1e-6)) / (1 + 7 * max(0, abs(err) * r - .05)); tgt.stick *= k; tgt.bucket *= k;
     tgt.boom = cl(err * 7 - this.w.stick * ds - this.w.bucket * db, -.6, .6); this.held = true;
@@ -182,11 +191,11 @@ export class Machine {
     this.fillMesh(ux, uy);
   }
   fillMesh(ux, uy) {
-    const tot = this.load + this.wat, show = this.load > .012; this.fill.visible = this.lumps.visible = show; this.water.visible = this.wat > .03; if (!show && !this.water.visible) return;
-    const surf = (vol, k) => { let x = ux * k, y = uy * k - (1 - k), l = hypot(x, y) || 1; x /= l; y /= l; let a = -2, b = 2; const A = min(vol, .98) / BW; for (let i = 0; i < 16; i++) { const c = (a + b) / 2; area(clip(PROF, x, y, c).poly) < A ? a = c : b = c; } const c = clip(PROF, x, y, a).cut; return c.length < 2 ? null : { x, y, a: c[0], b: c[c.length - 1] }; };
-    if (show) { const s = surf(this.load, .55 + .29*this.spilling*(1-.4*this.moisture)); if (!s) { this.fill.visible = this.lumps.visible = false; } else { const p = this.fillGeo.attributes.position, { nx, nz } = this, crown = .10 + .30 * max(0, this.load - .6), at = (u, w) => { const t = u, hp = crown * 4 * t * (1 - t) * (1 - (w * 2 - 1) ** 4 * .8) + .05 * sin(u * 17 + w * 9 + this.spilling*sin(this.warm*13)) * cos(w * 14 - u * 5) * min(1, this.load * 2); return [lerp(s.a[0], s.b[0], t) + s.x * hp, lerp(s.a[1], s.b[1], t) + s.y * hp, (w - .5) * (BW - .02)]; };
+    const tot = this.load + this.wat, show = this.load > .012 && this.tool.w > 0; this.fill.visible = this.lumps.visible = show; this.water.visible = this.wat > .03; if (!show && !this.water.visible) return;
+    const surf = (vol, k) => { let x = ux * k, y = uy * k - (1 - k), l = hypot(x, y) || 1; x /= l; y /= l; let a = -2, b = 2; const A = min(vol / this.tool.w, .7); for (let i = 0; i < 16; i++) { const c = (a + b) / 2; area(clip(PROF, x, y, c).poly) < A ? a = c : b = c; } const c = clip(PROF, x, y, a).cut; return c.length < 2 ? null : { x, y, a: c[0], b: c[c.length - 1] }; };
+    if (show) { const s = surf(this.load, .55 + .29*this.spilling*(1-.4*this.moisture)); if (!s) { this.fill.visible = this.lumps.visible = false; } else { const p = this.fillGeo.attributes.position, { nx, nz } = this, crown = .10 + .30 * max(0, this.load - .6), at = (u, w) => { const t = u, hp = crown * 4 * t * (1 - t) * (1 - (w * 2 - 1) ** 4 * .8) + .05 * sin(u * 17 + w * 9 + this.spilling*sin(this.warm*13)) * cos(w * 14 - u * 5) * min(1, this.load * 2); return [lerp(s.a[0], s.b[0], t) + s.x * hp, lerp(s.a[1], s.b[1], t) + s.y * hp, (w - .5) * (this.tool.w - .02)]; };
       for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) p.setXYZ(j * nx + i, ...at(i / (nx - 1), j / (nz - 1))); p.needsUpdate = true; this.fillGeo.computeVertexNormals(); const m = new THREE.Matrix4(), e = new THREE.Euler(), q = new THREE.Quaternion(), k = min(1, this.load * 2.5); this.lr.forEach((l, i) => { const a = at(.06 + l[0] * .88, .04 + l[1] * .92), z = l[2] * k; m.compose(new THREE.Vector3(...a), q.setFromEuler(e.set(l[3], l[4], 0)), new THREE.Vector3(z, z, z)); this.lumps.setMatrixAt(i, m); }); this.lumps.instanceMatrix.needsUpdate = true; } }
-    if (this.water.visible) { const s = surf(tot, 1); if (!s) { this.water.visible = false; return; } const p = this.water.geometry.attributes.position, z = BW / 2 - .01, A = s.a[0] < s.b[0] ? s.a : s.b, B = s.a[0] < s.b[0] ? s.b : s.a; p.setXYZ(0, A[0], A[1], z); p.setXYZ(1, B[0], B[1], z); p.setXYZ(2, A[0], A[1], -z); p.setXYZ(3, B[0], B[1], -z); p.needsUpdate = true; this.water.material.side = THREE.DoubleSide; this.water.geometry.computeVertexNormals(); }
+    if (this.water.visible) { const s = surf(tot, 1); if (!s) { this.water.visible = false; return; } const p = this.water.geometry.attributes.position, z = this.tool.w / 2 - .01, A = s.a[0] < s.b[0] ? s.a : s.b, B = s.a[0] < s.b[0] ? s.b : s.a; p.setXYZ(0, A[0], A[1], z); p.setXYZ(1, B[0], B[1], z); p.setXYZ(2, A[0], A[1], -z); p.setXYZ(3, B[0], B[1], -z); p.needsUpdate = true; this.water.material.side = THREE.DoubleSide; this.water.geometry.computeVertexNormals(); }
   }
   trackPts() { const o = [], fx = cos(this.yaw), fz = -sin(this.yaw); for (const b of [-1.2, 1.2]) for (let i = -9; i <= 9; i++) for (const c of [-.2, 0, .2]) o.push([this.x + fx * i * .2 + sin(this.yaw) * (b + c), this.z + fz * i * .2 + cos(this.yaw) * (b + c), this.y]); return o; }
 }
