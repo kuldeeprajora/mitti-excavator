@@ -97,7 +97,8 @@ export class Dozer {
     const curr=this.edge();
     this.tip=curr.a.map((v,i)=>(v+curr.b[i])/2);
     if(this.speed>.03 && this.lift<.95)
-      this.cuts.push({p:prev,c:curr,collect:false,push:[cos(this.yaw)*1.18,-sin(this.yaw)*1.18]});
+      // soil that slides back behind the edge meets the blade's back and frame and is carried along as well
+      for(const o of [0,.4,.8]){const dx=-cos(this.yaw)*o,dz=sin(this.yaw)*o,s=v=>[v[0]+dx,v[1]+o*.05,v[2]+dz],e=q=>({a:s(q.a),b:s(q.b)});this.cuts.push({p:e(prev),c:e(curr),collect:false,push:[cos(this.yaw)*(1.18+o*1.5),-sin(this.yaw)*(1.18+o*1.5)]});}
     this.moving=abs(this.speed)+abs(oldYaw-this.yaw)/dt;
     this.digging=this.speed>0 ? resistance : 0;
     this.phase[0]+=this.speed*dt;

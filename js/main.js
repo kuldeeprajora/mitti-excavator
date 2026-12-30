@@ -20,6 +20,7 @@ import { People } from './people.js';
 import { update as cullScene, cull, soilIn } from './cull.js';
 import { Open, PRICE, rs } from './open.js';
 import { Finds } from './finds.js';
+import { Wide } from './shade.js';
 import { drawer } from './extra.js';
 import { Works, TASKS, NAMES } from './works.js';
 import { Crane, Mixer } from './crane.js';
@@ -40,8 +41,8 @@ const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('m
 // Phones report which graphics chip they have. The fast ones start on Medium, the rest on Low; Settings can change it.
 function strongPhone() { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'), n = g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return /Adreno.*\b(6[6-9]\d|7[3-9]\d|8\d\d)|Xclipse|Mali-G(7[189]|6[1-9]\d|7\d\d|9\d\d)|Immortalis|Apple/i.test(n); } catch { return false; } }
 const phone = matchMedia('(pointer:coarse)').matches, requested = new URLSearchParams(location.search).get('q') || store.get('q', phone ? (strongPhone() ? 'medium' : 'low') : navigator.hardwareConcurrency <= 4 ? 'medium' : 'high');
-const level=['high','medium','low'].includes(requested)?requested:'medium';
-const presets = { high: { ferns: 30, grass: 38000, clods: 20000, trees: 11000, treesNear: 4200, treeRange: 430, rain: 1700, reach: 1, detail: 2, cars: 14, msaa: 4, ao: true, shadow: 4096, ssr: 1, debris: 1500, points: 2400, spray: 90, max: 1.25, pixels: 1.8e6 }, medium: { ferns: 24, grass: 24000, clods: 14000, trees: 8000, treesNear: 2600, treeRange: 330, rain: 1100, reach: .8, detail: 1, cars: 10, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 900, points: 1500, spray: 55, max: 1, pixels: 1.2e6 }, low: { ferns: 18, grass: 9000, clods: 6000, trees: 5000, treesNear: 1300, treeRange: 230, rain: 500, reach: .55, detail: 0, cars: 7, msaa: 2, ao: false, shadow: 1024, ssr: 0, debris: 500, points: 700, spray: 25, max: 1, pixels: .8e6 } };
+const level=['ultra','high','medium','low'].includes(requested)?requested:'medium';
+const presets = { ultra: { ferns: 36, grass: 96000, lawn: 80, clods: 26000, trees: 14000, treesNear: 5600, treeRange: 520, rain: 2200, reach: 1.3, detail: 3, cars: 16, msaa: 4, ao: true, shadow: 4096, wide: 4096, span: 110, ssr: 1, debris: 2000, points: 3000, spray: 110, max: 1.5, pixels: 3.7e6 }, high: { wide: 2048, span: 80, ferns: 30, grass: 38000, clods: 20000, trees: 11000, treesNear: 4200, treeRange: 430, rain: 1700, reach: 1, detail: 2, cars: 14, msaa: 4, ao: true, shadow: 4096, ssr: 1, debris: 1500, points: 2400, spray: 90, max: 1.25, pixels: 1.8e6 }, medium: { wide: 1024, span: 60, ferns: 24, grass: 24000, clods: 14000, trees: 8000, treesNear: 2600, treeRange: 330, rain: 1100, reach: .8, detail: 1, cars: 10, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 900, points: 1500, spray: 55, max: 1, pixels: 1.2e6 }, low: { ferns: 18, grass: 9000, clods: 6000, trees: 5000, treesNear: 1300, treeRange: 230, rain: 500, reach: .55, detail: 0, cars: 7, msaa: 2, ao: false, shadow: 1024, ssr: 0, debris: 500, points: 700, spray: 25, max: 1, pixels: .8e6 } };
 const Q={...presets[level]};
 const preferences=store.get('video.'+level,{});
 Q.shadow=preferences.shadow||Q.shadow;
@@ -61,6 +62,7 @@ renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; renderer.shadowMap
 if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) fail('This device cannot render the HDR lighting this game needs.');
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .08, 1400); scene.add(cam); scene.fog = new THREE.FogExp2(0xffffff, .0026); scene.fog.color.copy(U.fogCol.value);
 const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(U.sunCol.value); sun.castShadow = true; sun.shadow.mapSize.setScalar(Q.shadow); Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 130 }); sun.shadow.bias = -.00024; sun.shadow.normalBias = .024; sun.shadow.radius = 2.2; scene.add(sun, sun.target);
+const wide = Q.wide ? new Wide(scene, Q.wide, Q.span) : null;
 const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store.get('mute', false);
 function fail(t) { $('#load p').textContent = tr(t); $('#load').classList.add('err'); }
 
@@ -475,6 +477,7 @@ function early(t) { if (!phone) return false; const d = t - beat; beat = t; if (
 function frame(t) {
   requestAnimationFrame(frame); if (early(t)) return; const raw = Math.min(250, t - last || 16); last = t; const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
   U.eye.value.copy(cam.position); const FV = current(); if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, FV.y - 1, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
+  wide?.update(cam, U.sunDir.value, M.T0 ? M.h(cam.position.x, cam.position.z, 1) : 0, Q.half ? 10 : 5);
   const land = (x, z) => M.T0 ? M.h(x, z) : 0; cullScene(dt, cam, U.sunDir.value, f, land, pipe.h, () => !ready || !car ? [] : [...ALL.map(v => v.root), ...(traffic?.cars || []).map(c => c.o), ...props.map(p => p.o)]);
   W.grass.follow(cam.position.x, cam.position.z, 5); W.clods.follow(U.focus.value.x, U.focus.value.z, 2.5, (x, z, r) => soilIn(buf.T0, x, z, r));
   renderer.info.reset(); const quick = Math.abs(FV.speed || 0) > 3; tempo.dark = !quick && Q.half && !tempo.dark; pipe.render(scene, cam, sun, tempo.dark); stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;

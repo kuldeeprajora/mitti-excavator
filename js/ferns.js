@@ -43,9 +43,10 @@ export async function plantFerns(scene, count, range) {
   // Draw only the plants near the camera and shrink them towards the limit,
   // so a site full of ferns costs no more than the patch in view.
   const m4 = new THREE.Matrix4();
-  for (const g of groups) { g.all = g.mesh.instanceMatrix.array.slice(); g.tint = g.mesh.instanceColor.array.slice(); g.mesh.frustumCulled = false; }
+  for (const g of groups) { g.all = g.mesh.instanceMatrix.array.slice(); g.tint = g.mesh.instanceColor?.array.slice(); g.mesh.frustumCulled = false; }
   return (ground, eye) => {
     for (const {mesh,plants,all,tint} of groups) {
+      if (!plants.length) continue;
       let n = 0;
       plants.forEach(({X,Z,y},i)=>{
         const away = Math.hypot(X-eye.x, Z-eye.z);

@@ -157,14 +157,14 @@ export function buildWorld(scene, tx, q) {
   { const cnt = q.grass, p = [], nb = 6, seg = 3, ix = [], side = []; for (let b = 0; b < nb; b++) { const a = b / nb * 6.28 + b, ox = Math.cos(a * 2.3) * .09, oz = Math.sin(a * 1.7) * .09, le = .35 + .5 * ((b * 37 % 10) / 10), ht = .6 + .4 * ((b * 53 % 10) / 10); const o0 = p.length / 3; for (let s = 0; s <= seg; s++) { const t = s / seg, w = .0125 * (1 - t * .92); for (const e of s === seg ? [0] : [-1, 1]) { p.push(ox + Math.cos(a) * le * t * t * .35 + Math.sin(a) * w * e, ht * t * (1 - .18 * t), oz + Math.sin(a) * le * t * t * .35 - Math.cos(a) * w * e); side.push(t); } } for (let s = 0; s < seg - 1; s++) { const k = o0 + s * 2; ix.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } ix.push(o0 + seg * 2 - 2, o0 + seg * 2 - 1, o0 + seg * 2); }
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('tt', new THREE.Float32BufferAttribute(side, 1)); g.setIndex(ix);
     const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: U, vertexShader: COMMON + `attribute vec4 rnd; attribute float tt; uniform vec3 eye; uniform sampler2D F2; varying vec3 vC; varying float vDist;
-      void main(){ const float R=56.; vec2 c=eye.xz; vec2 w=c+(fract(rnd.xy-c/R)-.5)*R; float dc=distance(w,c); float h,ds,dep=0.; 
+      void main(){ const float R=${(q.lawn || 56).toFixed(1)}; vec2 c=eye.xz; vec2 w=c+(fract(rnd.xy-c/R)-.5)*R; float dc=distance(w,c); float h,ds,dep=0.; 
         if(inWin(w,.3)){vec4 a=bil(T0,w);h=a.r;vec4 b=texture(T2,(w-org+HALF)/SPAN);ds=max(b.g,smoothstep(0.,.05,a.b));dep=a.a;}else{h=fh(w);ds=textureLod(F2,(w+560.)/1120.,0.).b;}
         float patchy=vn(w*.35)*.7+vn(w*1.3)*.4; float s=(1.-smoothstep(.25,.6,ds))*smoothstep(R*.5,R*.36,dc)*step(dep,.05)*(.24+.55*patchy*rnd.z)*smoothstep(.18,.4,patchy);
         float a=rnd.w*6.283; vec3 p=position; p.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz*(1.2+rnd.z*.8); float wd=sin(time*1.7+w.x*.45+w.y*.3)*.5+sin(time*3.1+w.x*1.3)*.22; p.x+=wd*tt*tt*.16; p.z+=wd*tt*tt*.07;
         if(s<.02) p*=0.; vec4 wp=vec4(w.x+p.x*s*1.6,h+p.y*s-.02,w.y+p.z*s*1.6,1.);
         vec3 base=mix(vec3(.030,.052,.010),vec3(.075,.085,.018),rnd.z),tip=mix(vec3(.13,.20,.035),vec3(.27,.26,.075),rnd.w*rnd.w*.8+.25*vn(w*.2)); vC=mix(base,tip,tt); vec3 V=normalize(cameraPosition-wp.xyz);
         float tr=pow(max(0.,dot(-V,sunDir)),3.)*.9; vC=vC*(sunCol*(.30+.32*tt+tr*tt)+amb*(.28+.45*tt)+lamp(wp.xyz)*(.3+.5*tt)); vec4 mv=viewMatrix*wp; vDist=-mv.z; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: COMMON + 'varying vec3 vC; varying float vDist; void main(){gl_FragColor=vec4(fogIt(vC,vDist),1.);}' }); W.grass = wrapped(56, 6, cnt, g, g => { const o = new THREE.Mesh(g, m); scene.add(o); return o; }); }
+      fragmentShader: COMMON + 'varying vec3 vC; varying float vDist; void main(){gl_FragColor=vec4(fogIt(vC,vDist),1.);}' }); W.grass = wrapped(q.lawn || 56, 6, cnt, g, g => { const o = new THREE.Mesh(g, m); scene.add(o); return o; }); }
 
   /* loose clods around the bucket */
   const rock = W.rock = clodGeo(0, 3); { const cnt = q.clods, g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', rock.attributes.position); g.setAttribute('normal', rock.attributes.normal); g.index = rock.index;

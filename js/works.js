@@ -42,7 +42,7 @@ export class Works {
     if (id !== 'flood' && id !== 'tow') await this.load(); if (this.id !== id) return;
     if (id === 'demolish') { this.rubble = new Rubble({ scene: g.scene, loose: g.loose(), fx: g.fx, sound: g.sound, h: (x, z) => FAR.h(x, z) }, ...PLOT, 0); g.loose().max = g.detail ? 130 : 80; g.crane.ball = true; }
     if (id === 'slide') {
-      const x = roadX(SLIDE_Z); post([{ k: 'heap', x: x + 1.2, z: SLIDE_Z, a: 6.6, b: 6.8, h: 1.05 }, { k: 'heap', x: x + 5.5, z: SLIDE_Z + 1, a: 4.5, b: 4.5, h: 1.5 }]); this.at = [x, SLIDE_Z]; g.post({ type: 'job', job: { id, kind: 'clear', x0: x - 9, x1: x + 9, z0: SLIDE_Z - 11, z1: SLIDE_Z + 11, y: 0 } });
+      const x = roadX(SLIDE_Z); post([{ k: 'heap', x: x + 1.2, z: SLIDE_Z, a: 5.6, b: 5.4, h: .85 }, { k: 'heap', x: x + 5.5, z: SLIDE_Z + 1, a: 3.6, b: 4, h: 1.3 }]); this.at = [x, SLIDE_Z]; g.post({ type: 'job', job: { id, kind: 'clear', x0: x - 9, x1: x + 9, z0: SLIDE_Z - 11, z1: SLIDE_Z + 11, y: 0 } });
       this.stoneOf ||= glb(g.renderer, 'granite-boulder-' + (g.detail ? 0 : 1)).then(o => bake(o)); const S = await this.stoneOf; if (this.id !== id) return; for (const [a, b, k, r] of [[-.6, 3.4, 1.2, .4], [1.7, -1.2, 1.35, 1.9], [-2, -4.2, 1.1, 3]]) this.rock(S, x + a, SLIDE_Z + b, k, r, 1.6); this.total = 3;
     }
     if (id === 'tow') await this.mire(post);
@@ -59,7 +59,7 @@ export class Works {
     if (e.prop) { L.removeProp(e); this.rocks = this.rocks.filter(r => r !== e); e.o.o.removeFromParent(); } else { if (e.body) L.drop(e.body); e.o.dead = true; L.leave(e); L.note(e); L.dirty(e.kind); }
     for (let i = 0; i < 4; i++) { const a = i * 1.57 + .6, n = this.rock(S, p.x + cos(a) * .34 * k0, p.z + sin(a) * .34 * k0, k0 * .55, a * 1.7); const b = n.body || L.wake(n); b.p.y = max(b.p.y, p.y); b.v.set(cos(a) * .8, .6, sin(a) * .8); } g.sound.hit(.8, 130); for (let i = 0; i < 5; i++) g.fx.puff(p.x, p.y, p.z, (Math.random() - .5) * 2, .8, (Math.random() - .5) * 2, .6, .22, .4, 1.4, 2);
   }
-  clear() { if (this.id !== 'slide') return 0; const on = this.rocks.filter(e => { const x = e.o.x, z = e.o.z, n = lines(x, z); return n.road < n.half + .3 && !(e.cargo || e.body?.bed); }).length; this.on = on; return min(1, (this.soil || 0) / .93) * .8 + .2 * (1 - min(3, on) / 3); }
+  clear() { if (this.id !== 'slide') return 0; const on = this.rocks.filter(e => { const x = e.o.x, z = e.o.z, n = lines(x, z); return n.road < n.half + .3 && !(e.cargo || e.body?.bed); }).length; this.on = on; return min(1, (this.soil || 0) / .84) * .8 + .2 * (1 - min(3, on) / 3); }
 
   /* ---- a van in the mud */
   vanSpot() { if (this.vs) return this.vs; let b = 9e9, q = null; for (const r of ROADS) { if (r.name !== 'Village road') continue; for (let i = 1; i < r.line.length; i++) { const [a, c] = [r.line[i - 1], r.line[i]], d = hypot(c[0] - a[0], c[1] - a[1]); for (let t = 0; t < d; t += .5) { const x = a[0] + (c[0] - a[0]) * t / d, z = a[1] + (c[1] - a[1]) * t / d, e = hypot(x - VAN.x, z - VAN.z); if (e < b) { b = e; q = { rx: x, rz: z, dx: (c[0] - a[0]) / d, dz: (c[1] - a[1]) / d }; } } } } q.yaw = atan2(-q.dz, q.dx); const l = b || 1; q.nx = (VAN.x - q.rx) / l; q.nz = (VAN.z - q.rz) / l; q.x = q.rx + q.nx * 9.5; q.z = q.rz + q.nz * 9.5; return this.vs = q; }

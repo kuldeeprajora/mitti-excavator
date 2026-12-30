@@ -8,8 +8,8 @@ import * as THREE from 'three';
 import { HALF, ORG, N, DX } from './terrain.js';
 const { abs, min, max, hypot, sqrt, atan2, asin, sin, cos, PI, tan } = Math, V3 = THREE.Vector3, planes = Array.from({ length: 6 }, () => new Float64Array(4)), pm = new THREE.Matrix4(), fr = new THREE.Frustum(), t1 = new V3(), t2 = new V3();
 const eye = new V3(), sun = new V3(), focus = new V3(), was = { p: new V3(1e6, 0, 0), q: new THREE.Quaternion(), f: 0 }; let ground = () => 0, pace = 0, LIGHT = 31; // half the diagonal of the square that the sun's shadow map covers
-export const cull = { on: true, stats: { all: 0, drawn: 0, hidden: 0 } };
-const later = new Uint16Array(65536);
+export const cull = { wide: null /* the wide, coarse shadow map for everything further away: { cam, at, r } */, on: true, stats: { all: 0, drawn: 0, hidden: 0 } };
+const later = new Uint16Array(65536), middle = new Uint16Array(65536);
 export const occluders = [], flocks = new Set();
 
 /* ---- tests. The view is a little wider than the screen, so that turning the camera never shows a gap. */
@@ -17,7 +17,8 @@ const SLACK = 1.2;
 function seen(x, y, z, r) { for (let i = 0; i < 6; i++) { const p = planes[i]; if (p[0] * x + p[1] * y + p[2] * z + p[3] < -r - SLACK) return false; } return true; }
 function lit(x, y, z, r) { const a = x - focus.x, b = y - focus.y, c = z - focus.z, d = a * sun.x + b * sun.y + c * sun.z; return hypot(a - sun.x * d, b - sun.y * d, c - sun.z * d) < LIGHT + r; }
 // Follows the shadow down to the ground and asks whether any of it could be on screen.
-function shades(x, y, z, r) { if (!lit(x, y, z, r)) return false; const far = min(70, (y + r - ground(x, z) + 3) / max(.12, sun.y)), st = max(1.5, r); for (let t = 0; t <= far + st; t += st) if (seen(x - sun.x * t, y - sun.y * t, z - sun.z * t, r * 1.2)) return true; return false; }
+function broad(x, y, z, r) { const w = cull.wide; return w && hypot(x - w.at.x, z - w.at.z) < w.r + r; }
+function shades(x, y, z, r) { if (!lit(x, y, z, r) && !broad(x, y, z, r)) return false; const far = min(70, (y + r - ground(x, z) + 3) / max(.12, sun.y)), st = max(1.5, r); for (let t = 0; t <= far + st; t += st) if (seen(x - sun.x * t, y - sun.y * t, z - sun.z * t, r * 1.2)) return true; return false; }
 function behindLand(x, y, z, r, d) {
   const top = y + r, dx = (x - eye.x) / d, dz = (z - eye.z) / d, end = d - r - 2.5, step = max(3, d / 18);
   for (const s of [0, -1, 1]) { const X = x - dz * r * s, Z = z + dx * r * s; let hid = false; for (let t = min(12, d * .3); t < end; t += step) { const k = t / d, h = ground(eye.x + (X - eye.x) * k, eye.z + (Z - eye.z) * k); if (h - .5 > eye.y + (top - eye.y) * k) { hid = true; break; } } if (!hid) return false; }
@@ -36,7 +37,7 @@ export const building = (x, z, r, a, b, base, h) => occluders.push({ x, z, c: co
 
 /* ---- many copies of one model */
 export class Flock {
-  constructor(meshes, cap) { this.meshes = meshes; this.all = new Float32Array(cap * 16); this.balls = new Float32Array(cap * 4); this.shown = new Uint16Array(cap); this.n = this.k = 0; this.items = []; this.turn = 0; this.shadow = meshes.some(m => m.castShadow); const s = new THREE.Sphere(); let R = 0; const c = new V3(), box = new THREE.Box3(); for (const m of meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); } box.getCenter(c); for (const m of meshes) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) R = max(R, t1.fromBufferAttribute(p, i).distanceTo(c)); } this.c = c; this.R = R; this.dark = 0; if (this.shadow) for (const m of meshes) { m.onBeforeShadow = () => { m.count = this.dark; }; m.onAfterShadow = () => { m.count = this.k; }; } this.tris = meshes.reduce((t, m) => t + (m.geometry.index?.count || m.geometry.attributes.position.count) / 3, 0); flocks.add(this); }
+  constructor(meshes, cap) { this.meshes = meshes; this.all = new Float32Array(cap * 16); this.balls = new Float32Array(cap * 4); this.shown = new Uint16Array(cap); this.n = this.k = 0; this.items = []; this.turn = 0; this.shadow = meshes.some(m => m.castShadow); const s = new THREE.Sphere(); let R = 0; const c = new V3(), box = new THREE.Box3(); for (const m of meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); } box.getCenter(c); for (const m of meshes) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) R = max(R, t1.fromBufferAttribute(p, i).distanceTo(c)); } this.c = c; this.R = R; this.dark = 0; if (this.shadow) for (const m of meshes) { m.onBeforeShadow = (a, b, c, d) => { m.count = d === cull.wide?.cam ? this.broad : this.dark; }; m.onAfterShadow = () => { m.count = this.k; }; } this.tris = meshes.reduce((t, m) => t + (m.geometry.index?.count || m.geometry.attributes.position.count) / 3, 0); flocks.add(this); }
   put(i, matrix, item) { matrix.toArray(this.all, i * 16); this.items[i] = item; const e = matrix.elements, c = this.c, b = i * 4, B = this.balls; B[b] = e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12]; B[b + 1] = e[1] * c.x + e[5] * c.y + e[9] * c.z + e[13]; B[b + 2] = e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14]; B[b + 3] = this.R * sqrt(max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10])) + .1; }
   done(n) { this.n = n; this.fresh = true; }
   // occlusion is looked up for a few copies at a time and remembered
@@ -45,9 +46,9 @@ export class Flock {
   recheck() { if (!this.items[0]) return; const B = this.balls; for (let i = 0; i < this.n; i++) { const it = this.items[i], b = i * 4; if (it.hid && !hidden(B[b], B[b + 1], B[b + 2], B[b + 3], .6)) { it.hid = false; this.fresh = true; } } }
   // copies that reach into the shadow map come first, so that the shadow pass can stop after them
   update(moved) {
-    if (!moved && !this.fresh) return; const B = this.balls, rest = later; let k = 0, l = 0, same = !this.fresh; this.fresh = false;
-    for (let i = 0; i < this.n; i++) { const b = i * 4, x = B[b], y = B[b + 1], z = B[b + 2], r = B[b + 3]; if (cull.on && !((!this.items[i]?.hid && seen(x, y, z, r)) || this.shadow && shades(x, y, z, r))) continue; if (cull.on && this.shadow && !lit(x, y, z, r)) { rest[l++] = i; continue; } if (this.shown[k] !== i) { this.shown[k] = i; same = false; } k++; }
-    const dark = k; for (let q = 0; q < l; q++, k++) if (this.shown[k] !== rest[q]) { this.shown[k] = rest[q]; same = false; }
+    if (!moved && !this.fresh) return; const B = this.balls, rest = later, mid = middle; let k = 0, l = 0, n = 0, same = !this.fresh; this.fresh = false;
+    for (let i = 0; i < this.n; i++) { const b = i * 4, x = B[b], y = B[b + 1], z = B[b + 2], r = B[b + 3]; if (cull.on && !((!this.items[i]?.hid && seen(x, y, z, r)) || this.shadow && shades(x, y, z, r))) continue; if (cull.on && this.shadow && !lit(x, y, z, r)) { if (broad(x, y, z, r)) mid[n++] = i; else rest[l++] = i; continue; } if (this.shown[k] !== i) { this.shown[k] = i; same = false; } k++; }
+    const dark = k; for (let q = 0; q < n; q++, k++) if (this.shown[k] !== mid[q]) { this.shown[k] = mid[q]; same = false; } this.broad = k; for (let q = 0; q < l; q++, k++) if (this.shown[k] !== rest[q]) { this.shown[k] = rest[q]; same = false; }
     this.dark = dark; if (same && k === this.k) return; this.k = k;
     for (const m of this.meshes) { const to = m.instanceMatrix.array; for (let i = 0; i < k; i++) { const a = this.shown[i] * 16; for (let q = 0; q < 16; q++) to[i * 16 + q] = this.all[a + q]; } m.count = k; m.visible = k > 0; if (k) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, k * 16); m.instanceMatrix.needsUpdate = true; } }
   }
