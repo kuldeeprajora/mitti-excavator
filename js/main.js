@@ -31,14 +31,17 @@ import { Sound } from './audio.js';
 import { Input } from './input.js';
 const $ = s => document.querySelector(s), cl = (x, a, b) => Math.max(a, Math.min(b, x));
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('mitti.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('mitti.' + k, JSON.stringify(v)); } catch { } } };
-const phone = matchMedia('(pointer:coarse)').matches, requested = new URLSearchParams(location.search).get('q') || store.get('q', phone ? 'low' : navigator.hardwareConcurrency <= 4 ? 'medium' : 'high');
+// Phones report which graphics chip they have. The fast ones start on Medium, the rest on Low; Settings can change it.
+function strongPhone() { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'), n = g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return /Adreno.*\b(6[6-9]\d|7[3-9]\d|8\d\d)|Xclipse|Mali-G(7[189]|6[1-9]\d|7\d\d|9\d\d)|Immortalis|Apple/i.test(n); } catch { return false; } }
+const phone = matchMedia('(pointer:coarse)').matches, requested = new URLSearchParams(location.search).get('q') || store.get('q', phone ? (strongPhone() ? 'medium' : 'low') : navigator.hardwareConcurrency <= 4 ? 'medium' : 'high');
 const level=['high','medium','low'].includes(requested)?requested:'medium';
-const presets = { high: { ferns: 30, grass: 38000, clods: 20000, trees: 11000, treesNear: 4200, treeRange: 430, rain: 1700, reach: 1, detail: 2, cars: 14, msaa: 4, ao: true, shadow: 4096, ssr: 1, debris: 1500, points: 2400, spray: 90, max: 1.25 }, medium: { ferns: 24, grass: 24000, clods: 14000, trees: 8000, treesNear: 2600, treeRange: 330, rain: 1100, reach: .8, detail: 1, cars: 10, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 900, points: 1500, spray: 55, max: 1 }, low: { ferns: 18, grass: 9000, clods: 6000, trees: 5000, treesNear: 1300, treeRange: 230, rain: 500, reach: .55, detail: 0, cars: 7, msaa: 2, ao: false, shadow: 1024, ssr: 0, debris: 500, points: 700, spray: 25, max: 1 } };
+const presets = { high: { ferns: 30, grass: 38000, clods: 20000, trees: 11000, treesNear: 4200, treeRange: 430, rain: 1700, reach: 1, detail: 2, cars: 14, msaa: 4, ao: true, shadow: 4096, ssr: 1, debris: 1500, points: 2400, spray: 90, max: 1.25, pixels: 1.8e6 }, medium: { ferns: 24, grass: 24000, clods: 14000, trees: 8000, treesNear: 2600, treeRange: 330, rain: 1100, reach: .8, detail: 1, cars: 10, msaa: 4, ao: true, shadow: 2048, ssr: 1, debris: 900, points: 1500, spray: 55, max: 1, pixels: 1.2e6 }, low: { ferns: 18, grass: 9000, clods: 6000, trees: 5000, treesNear: 1300, treeRange: 230, rain: 500, reach: .55, detail: 0, cars: 7, msaa: 2, ao: false, shadow: 1024, ssr: 0, debris: 500, points: 700, spray: 25, max: 1, pixels: .8e6 } };
 const Q={...presets[level]};
 const preferences=store.get('video.'+level,{});
 Q.shadow=preferences.shadow||Q.shadow;
 Q.ao=preferences.ao??Q.ao;
 Q.ssr=preferences.ssr??Q.ssr;
+Q.half = phone; // phones redraw the sun's shadow every second frame
 U.ssr.value = Q.ssr;
 const trails = new Trails(Q.ao ? 2048 : 1024);
 U.trails = { value: trails.map };
@@ -66,7 +69,7 @@ const pipe = new Pipeline(renderer, Q), sound = new Sound(); sound.muted = store
 function fail(t) { $('#load p').textContent = tr(t); $('#load').classList.add('err'); }
 
 let human, footCam = 0, boarding = false, pro, car, places, traffic, open, sky, shifting = 0, loader,roller,D, fleetView, W, M, T, active = 0, fx, input, worker, buf = null, back = null, busy = false, resetId = 0, ready = false, metrics = { flow: 0, pond: 0, grade: 0, lake: LAKE.level }, simMs = 0;
-let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = Math.min(devicePixelRatio, Q.max), lake = LAKE.level, simDt = 0, deps = [], props = [], looseProps = null, loose = null, finds = null, moved = 0;
+let mode = 'menu', mission = 'free', time = 0, holdT = 0, played = 0, won = false, paused = false, camMode = 0, scale = 1, lake = LAKE.level, simDt = 0, deps = [], props = [], looseProps = null, loose = null, finds = null, moved = 0;
 const look = { yaw: 0, pitch: 0, oy: -2.3, op: .36, dist: 11.5, fy: 2.4, fp: .32, fd: 8.5, idle: 0, wy: 0, wp: .16, wd: 3.6 }, sm = { yaw: -.1, pitch: -.2, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), init: false };
 
 async function boot() {
@@ -300,7 +303,7 @@ function fields(q) {
   $('#ao').checked=q.ao;
   $('#reflections').checked=!!q.ssr;
   $('#exposure').value=q.exposure??1;
-  $('#resolution').value=q.resolution??0;
+  $('#resolution').value=q.sharp??0;
 }
 function openSettings(){
   $('#settings').hidden=false;
@@ -315,8 +318,9 @@ function closeSettings(){
   $(mode==='play'?'#pauseSettings':'#settingsOpen').focus();
 }
 function applyVideo(){
-  fixed=!!preferences.resolution;
-  scale=preferences.resolution||Math.min(devicePixelRatio,Q.max);
+  fixed=!!preferences.sharp;
+  scale=preferences.sharp?wanted():finest();
+  tempo.top=9;
   pipe.fin.uniforms.exposure.value=preferences.exposure??1;
   pipe.cp.uniforms.aoOn.value=Q.ao?1:0;
   U.ssr.value=Q.ssr;
@@ -338,7 +342,7 @@ $('#quality').onchange=e=>fields(presets[e.target.value]);
 $('#applySettings').onclick=()=>{
   const next=$('#quality').value;
   const settings={shadow:+$('#shadows').value,ao:$('#ao').checked,ssr:+$('#reflections').checked,
-    exposure:+$('#exposure').value,resolution:+$('#resolution').value};
+    exposure:+$('#exposure').value,sharp:+$('#resolution').value};
   store.set('video.'+next,settings);
   store.set('q',next);
   if(next!==level){
@@ -349,7 +353,11 @@ $('#applySettings').onclick=()=>{
   applyVideo();closeSettings();
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) { setPause(true); sound.x && sound.x.suspend(); } else if (sound.x) sound.x.resume(); });
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(Math.round(w * scale), Math.round(h * scale), false); pipe.size(w * scale, h * scale); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+// scale counts drawn pixels per CSS pixel. A phone has about 3 real pixels per CSS pixel, so the limit has to come from
+// the real screen: each preset has a budget of pixels, and the picture is then enlarged to the full screen (see FSR in render.js).
+function finest() { return Math.min(devicePixelRatio, Math.max(Q.max, Math.sqrt(Q.pixels / (innerWidth * innerHeight)))); }
+function wanted() { return devicePixelRatio > 1.5 ? devicePixelRatio * Math.min(1, preferences.sharp) : preferences.sharp; }
+function resize() { const w = innerWidth, h = innerHeight; scale = fixed ? wanted() : Math.min(scale, finest()); const full = Math.max(scale, Math.min(devicePixelRatio, Math.sqrt(3.2e6 / (w * h)))), W = Math.round(w * full), H = Math.round(h * full); if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false); pipe.size(w * scale, h * scale, W, H); cam.aspect = w / h; cam.updateProjectionMatrix(); }
 
 /* ------------------------------------------------------------- cameras */
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qh = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -429,14 +437,26 @@ function tickGame(dt) {
   const near = 1 / (1 + Math.max(0, cam.position.distanceTo(v1.set(GAP.x, -.5, 2)) - 4) * .09); sound.update(dt, human.foot ? { rpm: 0, strain: 0, hyd: 0, digging: 0, spilling: 0, moving: 0, off: 1 } : active ? { ...current(), digging: Math.max(D.digging,M.digging), spilling: Math.max(T.spilling, M.spilling) } : M, paused ? 0 : metrics.flow, near, camMode === 0 && mode === 'play' && !human.foot);
 }
 let treeAt = [1e6, 0]; const AIM = [{ yaw: 0, f: 1.2, up: 3.2 }, { yaw: 0, f: 3.9, up: 1.3 }, { yaw: 0, f: 2.2, up: 2 }, { yaw: 0, f: 2.6, up: 2.2 }, { yaw: 0, f: 2.6, up: 1.8 }, { yaw: 0, f: 2.6, up: 1 }, { yaw: 0, f: .25, up: 1.74 }];
-let stuckT = 0, last = 0, ft = 16, fc = 0;
+let stuckT = 0, last = 0, ft = 16;
+// Resolution follows what the device can hold. The 75th percentile of 60 frames decides, the screen's own refresh rate is
+// taken into account, and a step up that did not hold is not tried again for two minutes, so the picture does not keep changing.
+const tempo = { a: [], skip: 40, good: 0, top: 9, tried: 0, screen: 16.7, dark: 0 };
+function adapt(raw, now) {
+  const m = tempo; if (document.hidden || raw > 200) { m.skip = 20; return; } if (m.skip > 0) { m.skip--; return; } m.a.push(raw); if (m.a.length < 60) return;
+  const s = m.a.sort((a, b) => a - b), slow = s[44]; m.a = []; const lo = Math.max(.5, finest() * .55), hi = finest();
+  if (slow > 21 && scale > lo) { if (now - m.tried < 9000) m.top = scale * .99; m.closed = now; scale = Math.max(lo, scale * Math.max(.78, Math.min(.93, Math.sqrt(17 / slow)))); m.good = 0; m.skip = 20; resize(); }
+  else if (slow < 18.2 && s[56] < 25) { if (now - (m.closed || 0) > 120000) m.top = 9; const next = Math.min(hi, scale * 1.1); if (++m.good > 3 && next > scale * 1.01 && next < m.top) { m.good = 0; m.tried = now; m.skip = 20; scale = next; resize(); } } else m.good = 0;
+}
+// Phones with a 120 Hz screen draw every second refresh: an even 60, half the heat, and so no slowing down after ten minutes.
+let beat = 0; const beats = [];
+function early(t) { if (!phone) return false; const d = t - beat; beat = t; if (d > 2 && d < 60) { beats.push(d); if (beats.length > 40) beats.shift(); } if (beats.length > 20 && !(tempo.look = ((tempo.look || 0) + 1) % 20)) tempo.screen = [...beats].sort((a, b) => a - b)[10]; return tempo.screen < 10 && t - last < 12.5; }
 function frame(t) {
-  requestAnimationFrame(frame); const raw = Math.min(250, t - last || 16); last = t; const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
+  requestAnimationFrame(frame); if (early(t)) return; const raw = Math.min(250, t - last || 16); last = t; const dt = Math.min(.05, raw / 1000); tickGame(dt); camera(dt); scrT -= dt; if (scrT < 0 && mode === 'play' && !paused) { scrT = camMode ? .5 : .12; drawScreens(); }
   U.eye.value.copy(cam.position); const FV = current(); if (FV.tip) U.focus.value.set(...FV.tip); const f = v1.set(FV.x * .5 + (FV.tip ? FV.tip[0] : FV.x) * .5, FV.y - 1, FV.z * .5 + (FV.tip ? FV.tip[2] : FV.z) * .5), tx = 42 / Q.shadow * 4; f.x = Math.round(f.x / tx) * tx; f.z = Math.round(f.z / tx) * tx; sun.target.position.copy(f); sun.position.copy(U.sunDir.value).multiplyScalar(60).add(f);
   const land = (x, z) => M.T0 ? M.h(x, z) : 0; cullScene(dt, cam, U.sunDir.value, f, land, pipe.h, () => !ready || !car ? [] : [...[M, T, D, loader, roller, car].map(v => v.root), ...(traffic?.cars || []).map(c => c.o), ...props.map(p => p.o)]);
   W.grass.follow(cam.position.x, cam.position.z, 5); W.clods.follow(U.focus.value.x, U.focus.value.z, 2.5, (x, z, r) => soilIn(buf.T0, x, z, r));
-  renderer.info.reset(); pipe.render(scene, cam, sun); stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
-  ft += (raw - ft) * .05; stats.fps = 1000 / ft; if (!fixed && ++fc > 90 && !document.hidden) { fc = 0; const lo = .5, hi = Math.min(devicePixelRatio, Q.max); if (ft > 23 && scale > lo) { scale = Math.max(lo, scale * .86); resize(); } else if (ft < 17.4 && scale < hi && (stats.up = (stats.up || 0) + 1) > 4) { stats.up = 0; scale = Math.min(hi, scale * 1.08); resize(); } }
+  renderer.info.reset(); const quick = Math.abs(FV.speed || 0) > 3; tempo.dark = !quick && Q.half && !tempo.dark; pipe.render(scene, cam, sun, tempo.dark); stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
+  ft += (raw - ft) * .05; stats.fps = 1000 / ft; if (!fixed) adapt(raw, t);
 }
 $('#bSound').setAttribute('aria-pressed', !sound.muted);
 boot().catch(e => { console.error(e); fail('The game could not load. Check your connection and reload the page.'); });

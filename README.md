@@ -121,6 +121,12 @@ Press E, or tap the walking person, to climb out of a machine and walk. W A S D 
 
 The person and the clips come from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT License, Copyright (c) 2020 Microsoft. The licence is in `assets/worker-LICENSE.txt`. `tools/build_human.py` builds `assets/worker.glb` from the original files.
 
+## Sharpness and speed on phones
+
+A phone has about three real pixels per CSS pixel, so the drawing size comes from the real screen. Each preset has a budget (Low 0.8, Medium 1.2, High 1.8 million pixels), and `js/render.js` enlarges the picture to the full screen with AMD FidelityFX Super Resolution 1.0. `adapt()` in `js/main.js` lowers the size only when frames are late, and does not retry a size that did not hold for two minutes. On phones the shadow map is redrawn every second frame, 120 Hz screens run at an even 60, and fast graphics chips start on Medium. The ground shader reads a soil layer only where it shows, copies outside the shadow map are not drawn into it, and passes clear their target first, which saves memory traffic on tile-based GPUs.
+
 ## What is left out of each frame
 
 `js/cull.js` keeps work off the GPU: frustum culling per copy of a model and per patch of grass or clods, occlusion culling behind hills and buildings, one-sided drawing for models that are closed shells, and distance culling for parts thinner than a fraction of a pixel. Things outside the view stay if their shadow falls into it. In the browser console, `__game.cull.on = false` turns it off for comparison and `__game.cull.stats` shows the counts.
+
+The enlarging shader is adapted from [AMD FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) and its [mobile version by atyuwen](https://gist.github.com/atyuwen/78d6e810e6d0f7fd4aa6207d416f2eeb), both MIT License. See `vendor/FSR_LICENSE`.

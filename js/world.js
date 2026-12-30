@@ -26,22 +26,25 @@ vec3 fogIt(vec3 c,float d){return mix(fogCol,c,exp(-pow(d*fogD,1.35)));}
 const GROUND = /* glsl */`
 uniform highp sampler2DArray tD, tN; uniform float grade;
 struct G{vec3 col;vec3 off;float rough;float ao;};
-void lay(vec2 uv,float l,out vec3 c,out vec3 n){c=texture(tD,vec3(uv,l)).rgb;n=texture(tN,vec3(uv,l)).rgb;n.xy=n.xy*2.-1.;}
-void lay2(vec2 uv,float l,float k,out vec3 c,out vec3 n){vec3 c2,n2;lay(uv,l,c,n);lay(vec2(uv.y,-uv.x)*.37+.31,l,c2,n2);c=mix(c,c2,k);n=mix(n,vec3(-n2.y,n2.x,n2.z),k);}
+// Every layer is read only where it shows. Reads inside branches need their gradients handed in.
+void lay(vec2 uv,vec2 dx,vec2 dy,float l,out vec3 c,out vec3 n){c=textureGrad(tD,vec3(uv,l),dx,dy).rgb;n=textureGrad(tN,vec3(uv,l),dx,dy).rgb;n.xy=n.xy*2.-1.;}
+void lay2(vec2 uv,vec2 dx,vec2 dy,float l,float k,out vec3 c,out vec3 n){vec3 c2,n2;c=vec3(0.);n=vec3(0.,0.,1.);if(k<.995)lay(uv,dx,dy,l,c,n);if(k>.005){lay(vec2(uv.y,-uv.x)*.37+.31,vec2(dx.y,-dx.x)*.37,vec2(dy.y,-dy.x)*.37,l,c2,n2);c=mix(c,c2,k);n=mix(n,vec3(-n2.y,n2.x,n2.z),k);}}
 G ground(vec3 p,vec3 N,float loose,float dist,float wet,float comp){
-  G g; float big=vn(p.xz*.13),med=vn(p.xz*.7+9.),k=smoothstep(.35,.65,vn(p.xz*.31+3.)); vec3 c0,n0,c1,n1,c2,n2,c3,n3;
-  float steep=smoothstep(.80,.62,N.y+med*.08-.04), sc=1.;
-  lay2(p.xz/5.5*sc,0.,k,c0,n0); lay2(p.xz/2.6*sc,1.,k*.6,c1,n1); lay2(p.xz/1.9*sc,2.,k*.6,c2,n2);
+  G g; float big=vn(p.xz*.13),med=vn(p.xz*.7+9.),k=smoothstep(.35,.65,vn(p.xz*.31+3.)); vec3 c0=vec3(0.),n0=vec3(0.,0.,1.),c1=c0,n1=n0,c2=c0,n2=n0,px=dFdx(p),py=dFdy(p);
+  float steep=smoothstep(.80,.62,N.y+med*.08-.04), turf=clamp((1.-dist)*(1.-steep),0.,1.)+(med-.5)*.3, gr=0.;
+  if(turf>0.){ lay2(p.xz/5.5,px.xz/5.5,py.xz/5.5,0.,k,c0,n0); gr=smoothstep(.25,.75,turf+(n0.z-.5)*.5); }
+  bool soil=gr<.995;
+  if(soil&&loose<.28)lay2(p.xz/2.6,px.xz/2.6,py.xz/2.6,1.,k*.6,c1,n1);
+  if(soil&&loose>-.04)lay2(p.xz/1.9,px.xz/1.9,py.xz/1.9,2.,k*.6,c2,n2);
   float lum=dot(c0,vec3(.3,.6,.1)); c0=mix(c0,vec3(lum)*vec3(.80,1.18,.36),.72)*mix(.85,1.25,big); 
   float clay=vn(p.xz*.24+med*.42);
   c1*=mix(vec3(.62,.61,.59),vec3(1.14,1.05,.96),smoothstep(.21,.76,clay));
   c1*=mix(vec3(.80,.72,.62),vec3(1.0,.88,.74),big); c2*=vec3(1.18,1.0,.86);
-  float gr=clamp((1.-dist)*(1.-steep),0.,1.); gr=smoothstep(.25,.75,gr+(n0.z-.5)*.5+(med-.5)*.3);
   float ls=smoothstep(.02,.22,loose+(n2.z-.5)*.12);
   vec3 c=mix(c1,c2,ls),n=mix(n1,n2,ls);
   c=mix(c,c*vec3(.72,.70,.68),comp*.75); n.xy*=mix(1.,.55,comp);
   vec3 off=vec3(n.x,0.,-n.y)*1.05;
-  if(steep>.01){ vec3 a=abs(N); a=pow(a,vec3(4.)); a/=a.x+a.z+1e-4; vec3 cx,nx,cz,nz; lay(vec2(p.z,-p.y)/3.2,3.,cx,nx); lay(vec2(p.x,-p.y)/3.2,3.,cz,nz);
+  if(soil&&steep>.01){ vec3 a=abs(N); a=pow(a,vec3(4.)); a/=a.x+a.z+1e-4; vec3 cx,nx,cz,nz; lay(vec2(p.z,-p.y)/3.2,vec2(px.z,-px.y)/3.2,vec2(py.z,-py.y)/3.2,3.,cx,nx); lay(vec2(p.x,-p.y)/3.2,vec2(px.x,-px.y)/3.2,vec2(py.x,-py.y)/3.2,3.,cz,nz);
     vec3 cs=(cx*a.x+cz*a.z)*mix(vec3(.62,.58,.55),vec3(.95,.86,.78),med)*mix(.75,1.12,smoothstep(-.3,.6,sin(p.y*9.+big*14.+med*3.))); vec3 os=vec3(nz.x*a.z,nx.y*a.x+nz.y*a.z,nx.x*a.x)*1.5;
     float s2=steep*(1.-ls*.75); c=mix(c,cs,s2); off=mix(off,os,s2); n.z=mix(n.z,nx.z*a.x+nz.z*a.z,s2);}
   c=mix(c,c0,gr); off=mix(off,vec3(n0.x,0.,-n0.y)*.8,gr); n.z=mix(n.z,n0.z,gr);
@@ -139,7 +142,7 @@ export function buildWorld(scene, tx, q) {
       if(grade>.5&&grade<1.5&&vP.x>plotR.x&&vP.x<plotR.y&&vP.z>plotR.z&&vP.z<plotR.w){float e=vP.y-plotY;vec3 t=abs(e)<.16?vec3(.05,.6,.12):e>0.?vec3(.8,.12,.03):vec3(.05,.25,.9);vec2 gl=abs(fract(vP.xz)-.5);c=mix(c,t,.30+.35*step(.47,max(gl.x,gl.y)));}
       diffuseColor.rgb=c*gg.ao;}`, 'float roughnessFactor=gg.rough;', 'normal=normalize((viewMatrix*vec4(normalize(normalize(vNw)+gg.off),0.)).xyz);');
   const depth = depthMat('', VDISP + 'vec3 transformed=pp;'), tiles = W.tiles = tileGeo(geo);
-  for (const t of tiles) { const o = new THREE.Mesh(t.g, gm); o.receiveShadow = o.castShadow = true; o.customDepthMaterial = depth; scene.add(o); }
+  for (const t of tiles) { const o = new THREE.Mesh(t.g, gm); o.renderOrder = 3; /* the costly ground is drawn after what stands on it */ o.receiveShadow = o.castShadow = true; o.customDepthMaterial = depth; scene.add(o); }
   // Tiles are culled against the view, so they have to follow the window; water is drawn only where there is some.
   W.shift = (x, z) => { for (const t of tiles) { t.g.boundingSphere.center.set(t.x + x, 0, t.z + z); t.g.boundingSphere.radius = 32; } };
   W.wet = T0 => { for (const t of tiles) { { let a = 1e9, b = -1e9; for (let j = t.j; j <= t.j1; j += 3) for (let i = t.i; i <= t.i1; i += 3) { const k = (j * N + i) * 4, h = T0[k]; a = Math.min(a, h); b = Math.max(b, h, T0[k + 1]); } const s = t.g.boundingSphere; s.center.y = (a + b) / 2; s.radius = Math.hypot(10.2, (b - a) / 2 + 1.5); } let w = false; for (let j = t.j; j <= t.j1 && !w; j += 3) for (let i = t.i; i <= t.i1; i += 3) if (T0[(j * N + i) * 4 + 3] > .004) { w = true; break; } if (t.water) t.water.visible = w; } };
@@ -148,7 +151,7 @@ export function buildWorld(scene, tx, q) {
   { const h = 'varying vec3 vP;', head = 'attribute float skirt;' + h, m = patch(new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: .75, side: THREE.DoubleSide }), 'far2', head, null,
       'vec2 wt=position.xz+org,w0=clamp(wt,vec2(-559.),vec2(559.)); float hh=inWin(w0,-.2)?bil(T0,w0).r:fh(w0),be=distance(wt,w0); if(be>0.)hh=hh*(1.+be*.0012)+smoothstep(0.,260.,be)*(vn(wt*.006)*70.+vn(wt*.02)*16.-12.); vec3 transformed=vec3(position.x,hh-skirt*1.2,position.z); vP=vec3(wt.x,hh,wt.y);', h + GROUND + 'G gg; vec3 fN;',
       '{vec4 f2=texture(F2,(vP.xz+560.)/1120.); vec2 s=f2.rg*2.-1.; fN=normalize(vec3(s.x,sqrt(max(.05,1.-dot(s,s))),s.y)); gg=ground(vP,fN,0.,f2.b,wetG*.6,0.); extras(vP,fN,1.,gg); diffuseColor.rgb=gg.col*gg.ao;}', 'float roughnessFactor=gg.rough;', 'normal=normalize((viewMatrix*vec4(normalize(fN+gg.off),0.)).xyz);');
-    W.far = new THREE.Group(); for (const g of farGrid()) { const o = new THREE.Mesh(g, m); o.receiveShadow = true; W.far.add(o); } scene.add(W.far); }
+    W.far = new THREE.Group(); for (const g of farGrid()) { const o = new THREE.Mesh(g, m); o.renderOrder = 4; o.receiveShadow = true; W.far.add(o); } scene.add(W.far); }
 
   /* grass tufts, wrapped around the camera */
   { const cnt = q.grass, p = [], nb = 6, seg = 3, ix = [], side = []; for (let b = 0; b < nb; b++) { const a = b / nb * 6.28 + b, ox = Math.cos(a * 2.3) * .09, oz = Math.sin(a * 1.7) * .09, le = .35 + .5 * ((b * 37 % 10) / 10), ht = .6 + .4 * ((b * 53 % 10) / 10); const o0 = p.length / 3; for (let s = 0; s <= seg; s++) { const t = s / seg, w = .0125 * (1 - t * .92); for (const e of s === seg ? [0] : [-1, 1]) { p.push(ox + Math.cos(a) * le * t * t * .35 + Math.sin(a) * w * e, ht * t * (1 - .18 * t), oz + Math.sin(a) * le * t * t * .35 - Math.cos(a) * w * e); side.push(t); } } for (let s = 0; s < seg - 1; s++) { const k = o0 + s * 2; ix.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } ix.push(o0 + seg * 2 - 2, o0 + seg * 2 - 1, o0 + seg * 2); }
